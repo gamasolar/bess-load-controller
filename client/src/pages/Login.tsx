@@ -19,6 +19,9 @@ type AuthMode = "login" | "register";
 type AuthStatusResponse = {
   hasUsers: boolean;
   signupAllowed: boolean;
+  /** Login validado na Central de Acesso da Gama: sem cadastro nem senha local. */
+  central?: boolean;
+  centralUrl?: string | null;
 };
 
 async function fetchAuthStatus(): Promise<AuthStatusResponse> {
@@ -42,6 +45,7 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [signupAllowed, setSignupAllowed] = useState(true);
   const [hasUsers, setHasUsers] = useState<boolean | null>(null);
+  const [central, setCentral] = useState<{ ativa: boolean; url: string | null }>({ ativa: false, url: null });
 
   // On mount: query the server to know whether the system already has users.
   // If not, we are in "first run / create admin" mode and force the register tab.
@@ -52,7 +56,8 @@ export default function Login() {
         if (cancelled) return;
         setHasUsers(status.hasUsers);
         setSignupAllowed(status.signupAllowed);
-        if (!status.hasUsers) {
+        setCentral({ ativa: Boolean(status.central), url: status.centralUrl ?? null });
+        if (!status.hasUsers && !status.central) {
           setMode("register");
           setInfo(
             "Nenhum usuário cadastrado ainda. Crie a conta de administrador inicial.",
@@ -145,7 +150,11 @@ export default function Login() {
           </div>
           <div className="text-center">
             <CardTitle className="text-base">BESS — Sistema de Gerenciamento</CardTitle>
-            <CardDescription>Controle inteligente de baterias e cargas</CardDescription>
+            <CardDescription>
+              {central.ativa
+                ? "Entre com o e-mail e a senha da Central de Acesso da Gama"
+                : "Controle inteligente de baterias e cargas"}
+            </CardDescription>
           </div>
         </CardHeader>
 
@@ -192,7 +201,7 @@ export default function Login() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="password">Senha</Label>
+              <Label htmlFor="password">{central.ativa ? "Senha da Central" : "Senha"}</Label>
               <Input
                 id="password"
                 type="password"
@@ -215,7 +224,17 @@ export default function Login() {
           </form>
 
           <div className="mt-6 text-center text-sm text-muted-foreground">
-            {mode === "login" ? (
+            {central.ativa ? (
+              <span>
+                Sem acesso ou esqueceu a senha? Peça a liberação no BESS pela{" "}
+                {central.url ? (
+                  <a href={central.url} className="text-primary hover:underline" target="_blank" rel="noreferrer">Central de Acesso</a>
+                ) : (
+                  "Central de Acesso"
+                )}
+                .
+              </span>
+            ) : mode === "login" ? (
               canSwitchToRegister ? (
                 <button
                   type="button"

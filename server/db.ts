@@ -10,6 +10,7 @@ import {
   type BessSite, type BessState, type BessConfig, type BessReading,
   type BessReport, type InsertBessReport, type BessSetting,
   type User, type UserInvitation, type InsertUserInvitation,
+  centralLinks, type CentralLink, type InsertCentralLink,
 } from "../drizzle/schema";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -807,6 +808,38 @@ export async function setUserPasswordHash(id: number, passwordHash: string): Pro
   const db = await getDb();
   if (!db) return;
   await db.update(users).set({ passwordHash }).where(eq(users.id, id));
+}
+
+// ─── Central de Acesso (vínculo + refresh) ───────────────────
+export async function getCentralLink(userId: number): Promise<CentralLink | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const rows = await db.select().from(centralLinks).where(eq(centralLinks.userId, userId)).limit(1);
+  return rows[0] ?? null;
+}
+
+export async function getCentralLinkByCentralId(centralId: string): Promise<CentralLink | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const rows = await db.select().from(centralLinks).where(eq(centralLinks.centralId, centralId)).limit(1);
+  return rows[0] ?? null;
+}
+
+export async function upsertCentralLink(link: InsertCentralLink): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  // O mesmo id da central pode ter sido vinculado a outra linha de `users`
+  // (e-mail trocado): o vínculo segue a pessoa, não a linha antiga.
+  await db.delete(centralLinks).where(and(eq(centralLinks.centralId, link.centralId), sql`${centralLinks.userId} <> ${link.userId}`));
+  await db.insert(centralLinks).values(link).onDuplicateKeyUpdate({
+    set: { centralId: link.centralId, refreshToken: link.refreshToken ?? null, checkedAt: link.checkedAt ?? new Date() },
+  });
+}
+
+export async function deleteCentralLink(userId: number): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db.delete(centralLinks).where(eq(centralLinks.userId, userId));
 }
 
 // ─── Invitations ─────────────────────────────────────────────

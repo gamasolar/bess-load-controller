@@ -6,6 +6,7 @@ import { eq, desc, and, gte, lt, inArray, asc } from "drizzle-orm";
 import { bessActions, bessConfig as bessConfigTable, bessState, bessReadings } from "../drizzle/schema";
 import { distributeRunningTime } from "./pump-stats-runtime";
 import { usersRouter, invitationsRouter, sitesRouter, whatsappRouter, systemAdminEndpoints } from "./admin-routes";
+import { encerrar as encerrarNaCentral } from "./central";
 import { triggerSitePoll } from "./poll-scheduler";
 import { getLiveSnapshot } from "./smartlogger-live";
 import { getRelayLive, hasWaveshareController } from "./waveshare-live";
@@ -719,7 +720,8 @@ export const appRouter = router({
   whatsapp: whatsappRouter,
   auth: router({
     me: publicProcedure.query(opts => { if (!opts.ctx.user) return null; const { passwordHash, ...safe } = opts.ctx.user; return safe; }),
-    logout: publicProcedure.mutation(({ ctx }) => {
+    logout: publicProcedure.mutation(async ({ ctx }) => {
+      if (ctx.user) await encerrarNaCentral(ctx.user.id);
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       return { success: true } as const;

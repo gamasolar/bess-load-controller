@@ -39,6 +39,20 @@ export const userInvitations = mysqlTable("user_invitations", {
 export type UserInvitation = typeof userInvitations.$inferSelect;
 export type InsertUserInvitation = typeof userInvitations.$inferInsert;
 
+// ─── Vínculo com a Central de Acesso (server/central.ts) ─────
+// Uma linha por usuário que entrou pela central: guarda o refresh da central
+// para a renovação casada. Linha ausente = sessão da central encerrada.
+export const centralLinks = mysqlTable("central_links", {
+  userId: int("userId").primaryKey(),
+  centralId: varchar("centralId", { length: 36 }).notNull().unique(),
+  refreshToken: text("refreshToken"),
+  checkedAt: timestamp("checkedAt").defaultNow().notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type CentralLink = typeof centralLinks.$inferSelect;
+export type InsertCentralLink = typeof centralLinks.$inferInsert;
+
 // ─── BESS Sites ──────────────────────────────────────────────
 export const bessSites = mysqlTable("bess_sites", {
   id: int("id").autoincrement().primaryKey(),

@@ -21,6 +21,13 @@ import {
 import { users, bessActions, bessSites } from "../drizzle/schema";
 import { isFusionSolarConfigured, getFusionSolarClient } from "./fusionsolar";
 import { isMqttConfigured } from "./mqtt-tasmota";
+import { loginLocalPermitido } from "./central";
+
+/** Com a Central de Acesso, senha, convite e papel são dela — aqui recusa. */
+function exigeLoginLocal(oQue: string): void {
+  if (loginLocalPermitido()) return;
+  throw new TRPCError({ code: "FORBIDDEN", message: `${oQue} agora é pela Central de Acesso da Gama (central.gamasolar.com.br).` });
+}
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -51,6 +58,7 @@ export const usersRouter = router({
       role: z.enum(["user", "admin"]).optional(),
     }))
     .mutation(async ({ input, ctx }) => {
+      if (input.role !== undefined) exigeLoginLocal("O papel de cada pessoa");
       // Self-protection: admin não pode demover a si mesmo
       if (input.role === "user" && ctx.user.id === input.id) {
         throw new TRPCError({
@@ -87,6 +95,7 @@ export const usersRouter = router({
       newPassword: z.string().min(8).max(256),
     }))
     .mutation(async ({ input }) => {
+      exigeLoginLocal("A troca de senha");
       const target = await getUserById(input.id);
       if (!target) throw new TRPCError({ code: "NOT_FOUND", message: "Usuário não encontrado." });
       const hash = await hashPassword(input.newPassword);
@@ -113,6 +122,7 @@ export const invitationsRouter = router({
       expiresAt: z.string().datetime().nullable(),
     }))
     .mutation(async ({ input, ctx }) => {
+      exigeLoginLocal("O convite");
       const token = genToken();
       const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
       if (expiresAt && expiresAt.getTime() <= Date.now()) {
@@ -158,6 +168,7 @@ export const invitationsRouter = router({
       password: z.string().min(8).max(256),
     }))
     .mutation(async ({ input, ctx }) => {
+      exigeLoginLocal("O cadastro por convite");
       const inv = await getInvitationByToken(input.token);
       if (!inv) throw new TRPCError({ code: "NOT_FOUND", message: "Convite não encontrado." });
       if (inv.usedAt) throw new TRPCError({ code: "BAD_REQUEST", message: "Convite já utilizado ou revogado." });

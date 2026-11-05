@@ -4,6 +4,7 @@ import { parse as parseCookieHeader } from "cookie";
 import type { User } from "../../drizzle/schema";
 import * as db from "../db";
 import { verifySession } from "../auth";
+import { sessaoValida } from "../central";
 
 export type TrpcContext = {
   req: CreateExpressContextOptions["req"];
@@ -28,7 +29,9 @@ export async function createContext(
     const payload = await verifySession(token);
     if (payload) {
       const found = await db.getUserByOpenId(payload.openId);
-      user = found ?? null;
+      // Desativado não entra; e, com a Central configurada, só vale quem
+      // entrou por ela e continua liberado lá (renovação a cada 15 min).
+      user = found && !found.disabled && (await sessaoValida(found)) ? found : null;
     }
   } catch (error) {
     console.warn("[Auth] Failed to resolve session:", error);

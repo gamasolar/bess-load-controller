@@ -81,6 +81,7 @@ function CreateInvite() {
             <DialogTitle>Gerar link de convite</DialogTitle>
             <DialogDescription>
               O destinatário define a própria senha. O link tem uso único e expira após o prazo.
+              Com a Central de Acesso ligada, o convite é feito lá e este botão é recusado.
             </DialogDescription>
           </DialogHeader>
 

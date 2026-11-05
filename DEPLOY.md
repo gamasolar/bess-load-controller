@@ -331,6 +331,37 @@ sudo systemctl restart bess-dashboard
 
 ---
 
+## 13 · Login pela Central de Acesso (04/11/2026)
+
+Com `GAMA360_TENANT_ID` no `.env`, o login do BESS passa a ser validado na
+Central de Acesso da Gama (API do Gama 360, `POST /api/v1/auth/login` com
+`sistema: "bess"`). Código em `server/central.ts`; vínculo e refresh em
+`central_links` (migração `drizzle/0022_central_links.sql`).
+
+- **Papéis:** central `admin` → admin do BESS; `operador` e `leitura` → usuário comum.
+- **Sem outro caminho:** cadastro, convite e troca de senha locais ficam
+  recusados; sessão antiga de senha local deixa de valer na primeira requisição.
+  Renovação na central a cada 15 min — liberação retirada derruba a pessoa.
+- **Emergência:** `BESS_LOGIN_LOCAL=1` reabre a senha local (só vale para quem
+  ainda tiver `passwordHash`; quem entrou pela central já teve a senha apagada).
+
+```bash
+# .env (nomes; o tenant é o mesmo do SIGAS/CRM)
+GAMA360_API_URL=http://127.0.0.1:8010
+GAMA360_TENANT_ID=<uuid do tenant Gama 360>
+ALLOW_SIGNUP=false
+```
+
+Subir: migração 159 no Gama 360 (`sql-prod/159_bess_pela_central.sql`),
+`drizzle/0022_central_links.sql` no MySQL, `.env`, `pnpm build`,
+`sudo systemctl restart bess-dashboard`. Voltar atrás: tirar
+`GAMA360_TENANT_ID` do `.env` e reiniciar (a senha local de quem entrou pela
+central foi apagada — recriar pelo admin).
+
+Teste: `server/central.test.ts` (Express de verdade, central e banco simulados).
+
+---
+
 ## Troubleshooting específico ao gamaserver
 
 **`Connection refused: 127.0.0.1:3010`** ao acessar via nginx

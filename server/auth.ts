@@ -16,6 +16,10 @@
  *   - verifySession(token)       -> Promise<JwtPayload | null>
  *   - registerAuthRoutes(app)    -> mounts POST /api/auth/login and
  *                                   POST /api/auth/register on Express
+ *
+ * Com a Central de Acesso configurada (GAMA360_TENANT_ID), o login vai para a
+ * central (server/central.ts) e cadastro/senha local ficam recusados — só
+ * BESS_LOGIN_LOCAL=1 reabre o caminho local, para emergência.
  */
 
 import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
@@ -28,6 +32,7 @@ import { users } from "../drizzle/schema";
 import { count } from "drizzle-orm";
 import { ENV } from "./_core/env";
 import { getSessionCookieOptions } from "./_core/cookies";
+import * as central from "./central";
 
 const BCRYPT_COST = 10;
 
@@ -143,6 +148,14 @@ function isSignupAllowed(): boolean {
 
 // ─── Express routes ────────────────────────────────────────────────────────
 
+function clientIp(req: Request): string | undefined {
+  const cf = req.headers["cf-connecting-ip"];
+  if (typeof cf === "string" && cf) return cf;
+  const xff = req.headers["x-forwarded-for"];
+  const first = (Array.isArray(xff) ? xff[0] : xff)?.split(",")[0]?.trim();
+  return first || req.ip || undefined;
+}
+
 function setSessionCookie(req: Request, res: Response, token: string): void {
   const cookieOptions = getSessionCookieOptions(req);
   res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: ONE_YEAR_MS });
@@ -172,6 +185,12 @@ export function registerAuthRoutes(app: Express): void {
       // Decide role based on current user count BEFORE we create the new one.
       const currentCount = await getUserCount();
       const isFirstUser = currentCount === 0;
+
+      // Com a central, cadastro é lá (convite pela Central de Acesso).
+      if (!central.loginLocalPermitido()) {
+        res.status(403).json({ error: "O cadastro é feito pela Central de Acesso da Gama." });
+        return;
+      }
 
       // After the first user exists, signups can be globally disabled.
       if (!isFirstUser && !isSignupAllowed()) {
@@ -226,10 +245,27 @@ export function registerAuthRoutes(app: Express): void {
       }
 
       const openId = emailToOpenId(email);
+
+      if (central.configurada()) {
+        const r = await central.entrar(openId, password, clientIp(req), req.headers["user-agent"]);
+        if (r.ok) {
+          const token = await createSession(r.user.openId, { name: r.user.name ?? "" });
+          setSessionCookie(req, res, token);
+          res.json({ success: true, via: "central", user: { openId: r.user.openId, email: r.user.email, name: r.user.name, role: r.user.role } });
+          return;
+        }
+        // Senha local só como emergência (BESS_LOGIN_LOCAL=1) e só quando a
+        // central negou a credencial — não quando ela está fora do ar.
+        if (!(central.loginLocalPermitido() && r.status === 401)) {
+          res.status(r.status).json({ error: r.erro });
+          return;
+        }
+      }
+
       const user = await db.getUserByOpenId(openId);
 
       // Generic message: do not leak which side (email or password) failed.
-      if (!user || !(await verifyPassword(password, user.passwordHash))) {
+      if (!user || user.disabled || !(await verifyPassword(password, user.passwordHash))) {
         res.status(401).json({ error: "Email ou senha incorretos." });
         return;
       }
@@ -264,9 +300,12 @@ export function registerAuthRoutes(app: Express): void {
   app.get("/api/auth/status", async (_req: Request, res: Response) => {
     try {
       const userCount = await getUserCount();
+      const pelaCentral = central.configurada() && !central.loginLocalPermitido();
       res.json({
         hasUsers: userCount > 0,
-        signupAllowed: userCount === 0 || isSignupAllowed(),
+        signupAllowed: !pelaCentral && (userCount === 0 || isSignupAllowed()),
+        central: pelaCentral,
+        centralUrl: pelaCentral ? central.urlCentral() : null,
       });
     } catch (error) {
       console.error("[Auth] /status failed:", error);
