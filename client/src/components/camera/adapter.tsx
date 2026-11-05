@@ -107,6 +107,7 @@ function toCamera(c: PublicCam, plant: { name: string; slug: string | null }): C
       wiper: !!f.wiper,
       light: !!f.lamp,
       ir: true,
+      irManual: f.irManual !== false,
       imaging: true,
       snapshot: true,
       snapshot4k: true,

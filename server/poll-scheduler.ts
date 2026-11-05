@@ -21,6 +21,7 @@ import { getFusionSolarClient, isFusionSolarConfigured } from "./fusionsolar";
 import { evaluateAndAct } from "./control-engine";
 import { getSiteRuntimeState } from "./control-engine";
 import { evaluateLoadHealth } from "./load-monitor";
+import { hasWaveshareController } from "./waveshare-live";
 
 const DELAY_BETWEEN_SITES_MS = 15_000; // respeitar rate limit Northbound (10s+)
 
@@ -241,7 +242,12 @@ async function pollSite(slug: string): Promise<void> {
         // como verificar a automação pra cross-check, então qualquer "FAILED" é
         // falso positivo (a "carga" do FusionSolar é o consumo da planta inteira,
         // não da bomba específica que monitoraríamos via automação).
-        if (fresh && process.env.LOAD_MONITOR_ENABLED === "true" && site.mqttTopic) {
+        // Sites com relé Waveshare (ex.: Barragem) não entram no monitor por
+        // potência: a bomba tem inversor de frequência (roda abaixo de 30% da
+        // placa) e a "carga" da FusionSolar é da planta inteira — o FAILED vira
+        // falso positivo. A confirmação correta virá do relé + retorno do
+        // contator (Fase 2). Igual ao sweep de conectividade, que já os pula.
+        if (fresh && process.env.LOAD_MONITOR_ENABLED === "true" && site.mqttTopic && !hasWaveshareController(slug)) {
           const decision = evaluateLoadHealth({
             state: fresh.state,
             pumpPowerCv: site.pumpPowerCv ?? 30,

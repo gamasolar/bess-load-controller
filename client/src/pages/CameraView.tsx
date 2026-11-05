@@ -617,27 +617,33 @@ export default function CameraView() {
               </FloatingButton>
               <span>Lente</span>
             </div>
+            {camera.capabilities.light && (
+              <div className="utility">
+                <FloatingButton
+                  label={state.light ? "Desligar holofote" : "Ligar holofote (acende quando está escuro)"}
+                  disabled={!canAct || !camera.capabilities.light}
+                  active={state.light}
+                  onClick={() => void run("Alterando holofote…", () => adapter.aux(id, "light", !state.light))}
+                >
+                  <Lightbulb />
+                </FloatingButton>
+                <span>Luz</span>
+              </div>
+            )}
             <div className="utility">
               <FloatingButton
-                label={state.light ? "Desligar holofote" : "Ligar holofote"}
-                disabled={!canAct || !camera.capabilities.light}
-                active={state.light}
-                onClick={() => void run("Alterando holofote…", () => adapter.aux(id, "light", !state.light))}
-              >
-                <Lightbulb />
-              </FloatingButton>
-              <span>Luz</span>
-            </div>
-            <div className="utility">
-              <FloatingButton
-                label={"Modo noturno: " + irLabel[state.ir].toLowerCase() + ". Alterar."}
-                disabled={!canAct || !camera.capabilities.ir}
-                active={state.ir === "night"}
-                onClick={night}
+                label={
+                  camera.capabilities.irManual
+                    ? "Modo noturno: " + irLabel[state.ir].toLowerCase() + ". Alterar."
+                    : "Visão noturna automática (a câmera alterna sozinha ao escurecer)"
+                }
+                disabled={!canAct || !camera.capabilities.ir || !camera.capabilities.irManual}
+                active={camera.capabilities.irManual && state.ir === "night"}
+                onClick={camera.capabilities.irManual ? night : undefined}
               >
                 {state.ir === "day" ? <Sun /> : <Moon />}
               </FloatingButton>
-              <span>{state.ir === "auto" ? "IR auto" : irLabel[state.ir]}</span>
+              <span>{!camera.capabilities.irManual || state.ir === "auto" ? "IR auto" : irLabel[state.ir]}</span>
             </div>
             <div className="utility">
               <FloatingButton label="Abrir ajustes" onClick={() => openPanel("settings")}>
@@ -850,19 +856,23 @@ export default function CameraView() {
                   <Moon size={17} />
                   Modo noturno
                 </h3>
-                <div className="segmented">
-                  {state.irModes.map((value) => (
-                    <button
-                      key={value}
-                      className="button"
-                      aria-pressed={state.ir === value}
-                      disabled={!!pending || !camera.capabilities.ir}
-                      onClick={() => void run("Alterando modo…", () => adapter.aux(id, "ir", value))}
-                    >
-                      {irLabel[value]}
-                    </button>
-                  ))}
-                </div>
+                {camera.capabilities.irManual ? (
+                  <div className="segmented">
+                    {state.irModes.map((value) => (
+                      <button
+                        key={value}
+                        className="button"
+                        aria-pressed={state.ir === value}
+                        disabled={!!pending || !camera.capabilities.ir}
+                        onClick={() => void run("Alterando modo…", () => adapter.aux(id, "ir", value))}
+                      >
+                        {irLabel[value]}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted">Automático — esta câmera alterna entre dia e visão noturna sozinha ao escurecer. Ela não aceita trocar o modo pela mão.</p>
+                )}
               </section>
               <section className="setting-section">
                 <h3>

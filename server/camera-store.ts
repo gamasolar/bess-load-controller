@@ -23,6 +23,10 @@ export interface CameraFeatures {
   focus?: boolean;
   wiper?: boolean;
   lamp?: boolean;
+  /** O filtro de IR da câmera é travado em automático no firmware — não honra dia/noite manual
+   * (set ON/OFF volta sempre AUTO). `false` troca o toggle de IR por um indicador de "automático".
+   * Fato de campo declarado à mão; sobrevive a re-sondagem. */
+  irManual?: boolean;
   audio?: boolean;
   presets?: number | null;
   /** Vistas gravadas pelo operador: a câmera só guarda a posição no slot numerado e ignora o nome

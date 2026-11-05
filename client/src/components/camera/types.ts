@@ -39,6 +39,8 @@ export type Camera = {
     wiper: boolean;
     light: boolean;
     ir: boolean;
+    /** A câmera deixa trocar o modo noturno (dia/noite) manualmente? false = IR só automático. */
+    irManual: boolean;
     imaging: boolean;
     snapshot: boolean;
     snapshot4k: boolean;
