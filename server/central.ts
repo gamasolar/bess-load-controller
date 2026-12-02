@@ -147,6 +147,69 @@ export async function entrar(email: string, senha: string, ip?: string, ua?: str
     console.error("[Central] indisponível no login:", (e as Error).message);
     return { ok: false, status: 502, erro: "Central de Acesso indisponível. Tente de novo em instantes." };
   }
+  return concluir(r);
+}
+
+// ─── Tela única da central (plano central/docs/plano-login-unico-central.md, etapa C)
+//
+// A pessoa entra em central.gamasolar.com.br/entrar?sistema=bess&estado=<nonce>
+// e volta com um CÓDIGO de uso único (60 s); o BESS troca o código pela mesma
+// sessão que o login acima recebe. A tela única só é oferecida quando o
+// catálogo da central diz que o BESS está pronto (core.sistema.url_retorno):
+// é o interruptor — NULL lá e a tela volta ao formulário, sem reiniciar nada.
+
+let telaUnicaCache: { em: number; valor: boolean } | null = null;
+const TELA_UNICA_CACHE_MS = 60_000;
+
+/** O BESS já entra pela tela única da central? (cache de 60 s) */
+export async function telaUnica(): Promise<boolean> {
+  if (!configurada()) return false;
+  if (telaUnicaCache && Date.now() - telaUnicaCache.em < TELA_UNICA_CACHE_MS) return telaUnicaCache.valor;
+  let valor = false;
+  try {
+    const r = await fetch(`${base()}/api/v1/auth/entrada/${SISTEMA}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (r.ok) valor = Boolean(((await r.json()) as { pronto?: boolean }).pronto);
+  } catch (e) {
+    console.warn("[Central] catálogo indisponível; tela única tratada como desligada:", (e as Error).message);
+  }
+  telaUnicaCache = { em: Date.now(), valor };
+  return valor;
+}
+export function esquecerTelaUnica(): void { telaUnicaCache = null; }
+
+/** Para onde mandar a pessoa entrar. */
+export function urlEntrada(estado: string): string {
+  return `${urlCentral()}/entrar?sistema=${SISTEMA}&estado=${encodeURIComponent(estado)}`;
+}
+
+/** Onde a pessoa redefine a senha (a recuperação mora na tela única). */
+export function urlRecuperarSenha(): string {
+  return `${urlCentral()}/entrar?recuperar=1`;
+}
+
+/**
+ * Troca o código de uso único pela sessão. O `estado` devolvido pela central
+ * é o que foi mandado no /entrar: a rota compara com o cookie do navegador.
+ */
+export async function entrarComCodigo(codigo: string, ip?: string, ua?: string): Promise<ResultadoEntrada & { estado?: string | null }> {
+  if (!configurada()) return { ok: false, status: 503, erro: "Entrada pela Central não configurada neste servidor." };
+  if (!/^[A-Za-z0-9_-]{20,96}$/.test(codigo)) return { ok: false, status: 401, erro: "Código inválido ou vencido. Entre de novo." };
+  let r: Resposta;
+  try {
+    r = await chamar("trocar-codigo", { codigo, sistema: SISTEMA }, ip, ua);
+  } catch (e) {
+    console.error("[Central] indisponível na troca do código:", (e as Error).message);
+    return { ok: false, status: 502, erro: "Central de Acesso indisponível. Tente de novo em instantes." };
+  }
+  if (r.status === 401) return { ok: false, status: 401, erro: "Código inválido ou vencido. Entre de novo pela Central." };
+  const res = await concluir(r);
+  if (!res.ok) return res;
+  const estado = r.dados && typeof r.dados.estado === "string" ? r.dados.estado : null;
+  return { ...res, estado };
+}
+
+/** O que acontece depois de a central responder ao login ou à troca do código. */
+async function concluir(r: Resposta): Promise<ResultadoEntrada> {
   const d = r.dados ?? {};
   const detail = typeof d.detail === "string" ? d.detail : undefined;
   if (r.status === 401) return { ok: false, status: 401, erro: "E-mail ou senha incorretos." };

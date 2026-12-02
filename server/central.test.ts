@@ -57,6 +57,8 @@ type Chamada = { caminho: string; corpo: Record<string, unknown>; headers: Heade
 const chamadas: Chamada[] = [];
 let respostaLogin: () => Response;
 let respostaRefresh: () => Response;
+let respostaTroca: () => Response;
+let respostaCatalogo: () => Response;
 
 function json(status: number, corpo: unknown): Response {
   return new Response(JSON.stringify(corpo), { status, headers: { "content-type": "application/json" } });
@@ -72,9 +74,11 @@ beforeAll(() => {
     // Só a central é simulada; o Express do teste é alcançado de verdade.
     if (!url.startsWith("http://central.teste/")) return fetchReal(url, init);
     const caminho = url.replace("http://central.teste/api/v1/auth/", "");
+    if (caminho === "entrada/bess") return respostaCatalogo();
     chamadas.push({ caminho, corpo: JSON.parse(String(init.body)), headers: new Headers(init.headers as Record<string, string>) });
     if (caminho === "login") return respostaLogin();
     if (caminho === "refresh") return respostaRefresh();
+    if (caminho === "trocar-codigo") return respostaTroca();
     return new Response(null, { status: 204 });
   });
 });
@@ -85,6 +89,9 @@ beforeEach(() => {
   delete process.env.BESS_LOGIN_LOCAL;
   respostaLogin = () => json(200, { refresh_token: "r1", user: perfilFernando });
   respostaRefresh = () => json(200, { refresh_token: "r2" });
+  respostaTroca = () => json(200, { refresh_token: "r3", user: perfilFernando, estado: "nonce-ok" });
+  respostaCatalogo = () => json(200, { codigo: "bess", nome: "BESS", url: "https://bess.teste", pronto: true });
+  delete process.env.BESS_LOGIN_FORMULARIO;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -230,5 +237,87 @@ describe("sessão", () => {
     await encerrar(u.id);
     expect(vinculos.has(u.id)).toBe(false);
     expect(chamadas.at(-1)).toMatchObject({ caminho: "logout", corpo: { refresh_token: "r1" } });
+  });
+});
+
+
+// ─── Tela única da central (etapa C) ───────────────────────────────────────
+const CODIGO = "c".repeat(43);
+async function get(caminho: string, cookie?: string) {
+  const r = await fetch(`${baseUrl}${caminho}`, { redirect: "manual", headers: cookie ? { cookie } : {} });
+  return { status: r.status, location: r.headers.get("location"), cookies: r.headers.getSetCookie?.() ?? [], texto: await r.text() };
+}
+
+describe("tela única da central", () => {
+  it("/ir guarda o estado em cookie e manda à central com o mesmo estado", async () => {
+    const r = await get("/api/auth/central/ir");
+    expect(r.status).toBe(302);
+    const cookie = r.cookies.find((c) => c.startsWith("bess_central_estado="))!;
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Path=/api/auth/central");
+    const estado = cookie.split(";")[0].split("=")[1];
+    expect(estado.length).toBeGreaterThanOrEqual(30);
+    expect(r.location).toBe(`https://central.gamasolar.com.br/entrar?sistema=bess&estado=${encodeURIComponent(estado)}`);
+  });
+
+  it("/retorno sem o cookie do estado não troca o código e volta ao login com erro", async () => {
+    const r = await get(`/api/auth/central/retorno?codigo=${CODIGO}&estado=nonce-ok`);
+    expect(r.status).toBe(302);
+    expect(r.location).toMatch(/^\/login\?erro=/);
+    expect(chamadas.some((c) => c.caminho === "trocar-codigo")).toBe(false);
+  });
+
+  it("/retorno com estado diferente do cookie é recusado", async () => {
+    const r = await get(`/api/auth/central/retorno?codigo=${CODIGO}&estado=outro`, "bess_central_estado=nonce-ok");
+    expect(r.location).toMatch(/^\/login\?erro=/);
+    expect(chamadas.some((c) => c.caminho === "trocar-codigo")).toBe(false);
+  });
+
+  it("/retorno troca o código, cria o usuário com o papel da central, guarda o vínculo e abre a sessão", async () => {
+    const r = await get(`/api/auth/central/retorno?codigo=${CODIGO}&estado=nonce-ok`, "bess_central_estado=nonce-ok");
+    expect(r.status).toBe(302);
+    expect(r.location).toBe("/");
+    expect(r.cookies.some((c) => c.startsWith("app_session_id="))).toBe(true);
+    expect(r.cookies.some((c) => c.startsWith("bess_central_estado=;") || /bess_central_estado=;|Expires=Thu, 01 Jan 1970/.test(c))).toBe(true);
+    const troca = chamadas.find((c) => c.caminho === "trocar-codigo")!;
+    expect(troca.corpo).toEqual({ codigo: CODIGO, sistema: "bess" });
+    const u = usuarios.get("fernando@gamasolar.com.br")!;
+    expect(u.role).toBe("admin");
+    expect(u.loginMethod).toBe("central");
+    expect(vinculos.get(u.id)?.refreshToken).toBe("r3");
+  });
+
+  it("/retorno com código recusado pela central volta ao login com a mensagem", async () => {
+    respostaTroca = () => json(401, { detail: "Código inválido ou vencido. Entre de novo." });
+    const r = await get(`/api/auth/central/retorno?codigo=${CODIGO}&estado=nonce-ok`, "bess_central_estado=nonce-ok");
+    expect(r.location).toContain("/login?erro=");
+    expect(decodeURIComponent(r.location!)).toContain("Código inválido ou vencido");
+    expect(r.cookies.some((c) => c.startsWith("app_session_id="))).toBe(false);
+    expect(usuarios.size).toBe(0);
+  });
+
+  it("/retorno quando o estado devolvido pela central não é o do navegador é recusado", async () => {
+    respostaTroca = () => json(200, { refresh_token: "r3", user: perfilFernando, estado: "de-outro-navegador" });
+    const r = await get(`/api/auth/central/retorno?codigo=${CODIGO}&estado=nonce-ok`, "bess_central_estado=nonce-ok");
+    expect(r.location).toMatch(/^\/login\?erro=/);
+    expect(r.cookies.some((c) => c.startsWith("app_session_id="))).toBe(false);
+  });
+
+  it("/status diz se a tela única está pronta pelo catálogo da central, e esconde o formulário", async () => {
+    const { esquecerTelaUnica } = await import("./central");
+    esquecerTelaUnica();
+    let r = await fetch(`${baseUrl}/api/auth/status`).then((x) => x.json());
+    expect(r.telaUnica).toBe(true);
+    expect(r.formulario).toBe(false);
+    expect(r.recuperarSenhaUrl).toBe("https://central.gamasolar.com.br/entrar?recuperar=1");
+    process.env.BESS_LOGIN_FORMULARIO = "1";
+    r = await fetch(`${baseUrl}/api/auth/status`).then((x) => x.json());
+    expect(r.formulario).toBe(true);
+    // catálogo diz "não pronto" → tela única desligada, formulário de volta
+    respostaCatalogo = () => json(200, { codigo: "bess", nome: "BESS", url: null, pronto: false });
+    esquecerTelaUnica(); delete process.env.BESS_LOGIN_FORMULARIO;
+    r = await fetch(`${baseUrl}/api/auth/status`).then((x) => x.json());
+    expect(r.telaUnica).toBe(false);
+    expect(r.formulario).toBe(true);
   });
 });

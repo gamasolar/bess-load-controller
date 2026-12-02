@@ -32,6 +32,7 @@ import { users } from "../drizzle/schema";
 import { count } from "drizzle-orm";
 import { ENV } from "./_core/env";
 import { getSessionCookieOptions } from "./_core/cookies";
+import { randomBytes } from "node:crypto";
 import * as central from "./central";
 
 const BCRYPT_COST = 10;
@@ -154,6 +155,17 @@ function clientIp(req: Request): string | undefined {
   const xff = req.headers["x-forwarded-for"];
   const first = (Array.isArray(xff) ? xff[0] : xff)?.split(",")[0]?.trim();
   return first || req.ip || undefined;
+}
+
+/** Lê um cookie do cabeçalho cru (o app não usa cookie-parser em toda rota). */
+function lerCookie(req: Request, nome: string): string | undefined {
+  const cru = req.headers.cookie;
+  if (!cru) return undefined;
+  for (const parte of cru.split(";")) {
+    const [k, ...v] = parte.trim().split("=");
+    if (k === nome) return decodeURIComponent(v.join("="));
+  }
+  return undefined;
 }
 
 function setSessionCookie(req: Request, res: Response, token: string): void {
@@ -297,15 +309,66 @@ export function registerAuthRoutes(app: Express): void {
 
   // Lightweight endpoint frontend can poll to know if any account exists.
   // Used by the Login page to switch between "Login" and "Create admin" modes.
+  // ─── Tela única da central (etapa C do plano de login único) ─────────────
+  //
+  // /api/auth/central/ir      → gera o `estado`, guarda em cookie e manda à central
+  // /api/auth/central/retorno → confere o `estado`, troca o código pela sessão
+  //
+  // O `estado` é o anti-CSRF do retorno: só o navegador que começou o login
+  // tem o cookie, então um link forjado com código alheio não abre sessão aqui.
+  const ESTADO_COOKIE = "bess_central_estado";
+  const ESTADO_MS = 10 * 60 * 1000;
+  function opcoesEstado(req: Request) {
+    return { ...getSessionCookieOptions(req), sameSite: "lax" as const, path: "/api/auth/central" };
+  }
+  function paraLoginComErro(res: Response, erro: string): void {
+    res.redirect(302, `/login?erro=${encodeURIComponent(erro)}`);
+  }
+
+  app.get("/api/auth/central/ir", async (req: Request, res: Response) => {
+    if (!central.configurada()) { res.status(404).json({ error: "Central não configurada." }); return; }
+    const estado = randomBytes(24).toString("base64url");
+    res.cookie(ESTADO_COOKIE, estado, { ...opcoesEstado(req), maxAge: ESTADO_MS });
+    res.redirect(302, central.urlEntrada(estado));
+  });
+
+  app.get("/api/auth/central/retorno", async (req: Request, res: Response) => {
+    const codigo = typeof req.query.codigo === "string" ? req.query.codigo : "";
+    const estado = typeof req.query.estado === "string" ? req.query.estado : "";
+    const guardado = typeof req.cookies?.[ESTADO_COOKIE] === "string" ? req.cookies[ESTADO_COOKIE] : lerCookie(req, ESTADO_COOKIE);
+    res.clearCookie(ESTADO_COOKIE, opcoesEstado(req));
+    if (!codigo || !estado || !guardado || estado !== guardado) {
+      console.warn("[Central] retorno sem estado válido (ip=%s)", clientIp(req));
+      paraLoginComErro(res, "A entrada venceu ou não começou neste navegador. Tente de novo.");
+      return;
+    }
+    const r = await central.entrarComCodigo(codigo, clientIp(req), req.headers["user-agent"]);
+    if (!r.ok) { paraLoginComErro(res, r.erro); return; }
+    if (r.estado && r.estado !== estado) {
+      console.warn("[Central] estado do código difere do da URL (user=%s)", r.user.email);
+      paraLoginComErro(res, "A entrada não conferiu. Tente de novo.");
+      return;
+    }
+    const token = await createSession(r.user.openId, { name: r.user.name ?? "" });
+    setSessionCookie(req, res, token);
+    res.redirect(302, "/");
+  });
+
   app.get("/api/auth/status", async (_req: Request, res: Response) => {
     try {
       const userCount = await getUserCount();
       const pelaCentral = central.configurada() && !central.loginLocalPermitido();
+      const telaUnica = pelaCentral && (await central.telaUnica());
       res.json({
         hasUsers: userCount > 0,
         signupAllowed: !pelaCentral && (userCount === 0 || isSignupAllowed()),
         central: pelaCentral,
         centralUrl: pelaCentral ? central.urlCentral() : null,
+        // Tela única: o botão "Entrar com a Central". O formulário de e-mail e
+        // senha só fica junto com BESS_LOGIN_FORMULARIO=1 (reserva, até a etapa F).
+        telaUnica,
+        formulario: !telaUnica || (process.env.BESS_LOGIN_FORMULARIO || "").trim() === "1",
+        recuperarSenhaUrl: pelaCentral ? central.urlRecuperarSenha() : null,
       });
     } catch (error) {
       console.error("[Auth] /status failed:", error);

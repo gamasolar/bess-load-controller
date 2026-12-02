@@ -22,6 +22,11 @@ type AuthStatusResponse = {
   /** Login validado na Central de Acesso da Gama: sem cadastro nem senha local. */
   central?: boolean;
   centralUrl?: string | null;
+  /** Tela única: o login acontece na central, o BESS só recebe a pessoa de volta. */
+  telaUnica?: boolean;
+  /** Formulário de e-mail e senha ainda oferecido (sem tela única, ou BESS_LOGIN_FORMULARIO=1). */
+  formulario?: boolean;
+  recuperarSenhaUrl?: string | null;
 };
 
 async function fetchAuthStatus(): Promise<AuthStatusResponse> {
@@ -45,10 +50,19 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [signupAllowed, setSignupAllowed] = useState(true);
   const [hasUsers, setHasUsers] = useState<boolean | null>(null);
-  const [central, setCentral] = useState<{ ativa: boolean; url: string | null }>({ ativa: false, url: null });
+  const [central, setCentral] = useState<{ ativa: boolean; url: string | null; telaUnica: boolean; formulario: boolean; recuperar: string | null }>({ ativa: false, url: null, telaUnica: false, formulario: true, recuperar: null });
 
   // On mount: query the server to know whether the system already has users.
   // If not, we are in "first run / create admin" mode and force the register tab.
+  // A volta da central com problema cai em /login?erro=…
+  useEffect(() => {
+    const erroVolta = new URLSearchParams(window.location.search).get("erro");
+    if (erroVolta) {
+      setError(erroVolta);
+      window.history.replaceState(null, "", "/login");
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     fetchAuthStatus()
@@ -56,7 +70,7 @@ export default function Login() {
         if (cancelled) return;
         setHasUsers(status.hasUsers);
         setSignupAllowed(status.signupAllowed);
-        setCentral({ ativa: Boolean(status.central), url: status.centralUrl ?? null });
+        setCentral({ ativa: Boolean(status.central), url: status.centralUrl ?? null, telaUnica: Boolean(status.telaUnica), formulario: status.formulario !== false, recuperar: status.recuperarSenhaUrl ?? null });
         if (!status.hasUsers && !status.central) {
           setMode("register");
           setInfo(
@@ -151,9 +165,11 @@ export default function Login() {
           <div className="text-center">
             <CardTitle className="text-base">BESS — Sistema de Gerenciamento</CardTitle>
             <CardDescription>
-              {central.ativa
-                ? "Entre com o e-mail e a senha da Central de Acesso da Gama"
-                : "Controle inteligente de baterias e cargas"}
+              {central.telaUnica
+                ? "O acesso é pela Central de Acesso da Gama: o mesmo login de todos os sistemas"
+                : central.ativa
+                  ? "Entre com o e-mail e a senha da Central de Acesso da Gama"
+                  : "Controle inteligente de baterias e cargas"}
             </CardDescription>
           </div>
         </CardHeader>
@@ -170,6 +186,18 @@ export default function Login() {
             </Alert>
           )}
 
+          {central.telaUnica && (
+            <div className={central.formulario ? "mb-6 space-y-3" : "space-y-3"}>
+              <Button asChild className="w-full">
+                <a href="/api/auth/central/ir">Entrar com a Central de Acesso</a>
+              </Button>
+              <p className="text-center text-xs text-muted-foreground">
+                Você entra lá uma vez e volta para o BESS já conectado.
+              </p>
+            </div>
+          )}
+
+          {central.formulario && (
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === "register" && (
               <div className="space-y-2">
@@ -217,22 +245,20 @@ export default function Login() {
               />
             </div>
 
-            <Button type="submit" className="w-full" disabled={submitting}>
+            <Button type="submit" className="w-full" disabled={submitting} variant={central.telaUnica ? "outline" : "default"}>
               {submitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
               {mode === "login" ? "Entrar" : "Criar conta"}
             </Button>
           </form>
+          )}
 
           <div className="mt-6 text-center text-sm text-muted-foreground">
             {central.ativa ? (
               <span>
-                Sem acesso ou esqueceu a senha? Peça a liberação no BESS pela{" "}
-                {central.url ? (
-                  <a href={central.url} className="text-primary hover:underline" target="_blank" rel="noreferrer">Central de Acesso</a>
-                ) : (
-                  "Central de Acesso"
-                )}
-                .
+                {central.recuperar ? (
+                  <>Esqueceu a senha? <a href={central.recuperar} className="text-primary hover:underline">Redefina na Central de Acesso</a>. </>
+                ) : null}
+                Sem acesso ao BESS? Peça a liberação à Gama Solar.
               </span>
             ) : mode === "login" ? (
               canSwitchToRegister ? (
