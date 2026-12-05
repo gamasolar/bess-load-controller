@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useRoute } from "wouter";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, CartesianGrid, ComposedChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
@@ -450,6 +450,136 @@ function shortLabel(label: string, group: string): string {
   return label;
 }
 
+const PERIODS: [1 | 7 | 30, string][] = [[1, "Hoje"], [7, "7 dias"], [30, "30 dias"]];
+const HOUR_MS = 3_600_000;
+
+/** Solar, consumo e carga da bateria ao longo do tempo (médias por faixa, dado medido). */
+function EnergyChart({ slug }: { slug: string }) {
+  const [days, setDays] = useState<1 | 7 | 30>(1);
+  const { data, isLoading } = trpc.bess.energyHistory.useQuery({ slug, days }, { enabled: !!slug, refetchInterval: days === 1 ? 5 * 60_000 : false });
+  const pts = data?.points ?? [];
+  const from = data?.from ?? 0;
+  const today = days === 1 && from > 0;
+  const fmtT = (t: number) => today
+    ? `${new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit" })}h`
+    : new Date(t).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  const sub = days === 1 ? "Hoje, desde 00h · dado medido, média a cada 30 min"
+    : days === 7 ? "Últimos 7 dias · média a cada 2 h" : "Últimos 30 dias · média a cada 6 h";
+
+  return (
+    <section className="pe-card" aria-labelledby="pe-energy">
+      <header className="pe-head">
+        <div><h3 id="pe-energy">Energia ao longo do tempo</h3><p>{sub}</p></div>
+        <div className="pe-seg" role="group" aria-label="Período">
+          {PERIODS.map(([d, l]) => <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)}>{l}</button>)}
+        </div>
+      </header>
+      <ul className="pe-legend" aria-hidden="true"><li data-k="sun">Solar</li><li data-k="load">Consumo</li><li data-k="soc">Carga da bateria</li></ul>
+      {pts.length < 2 ? (
+        <p className="plant-note">{isLoading ? "Carregando o histórico…" : "Ainda há poucas leituras neste período."}</p>
+      ) : (
+        <>
+          <div className="pe-units" aria-hidden="true"><span>kW</span><span>%</span></div>
+          <div className="pe-chart">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={pts} margin={{ top: 6, right: 0, bottom: 0, left: -14 }}>
+                <CartesianGrid stroke="#1f5262" strokeOpacity={0.55} vertical={false} />
+                <XAxis dataKey="t" type="number" scale="time"
+                  domain={today ? [from, from + 24 * HOUR_MS] : ["dataMin", "dataMax"]}
+                  ticks={today ? [0, 6, 12, 18, 23].map((h) => from + h * HOUR_MS) : undefined}
+                  tickFormatter={fmtT} stroke="#9db8bd" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} minTickGap={36} />
+                <YAxis yAxisId="kw" stroke="#9db8bd" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} allowDecimals={false} />
+                <YAxis yAxisId="pct" orientation="right" domain={[0, 100]} ticks={[0, 50, 100]} stroke="#9db8bd" tick={{ fontSize: 12 }} tickLine={false} axisLine={false} />
+                <Tooltip
+                  cursor={{ stroke: "#9db8bd", strokeDasharray: "3 3" }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const r = payload[0].payload as { t: number; pv: number | null; load: number | null; soc: number | null };
+                    return (
+                      <div className="plant-tip">
+                        <p>{new Date(r.t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>
+                        <p className="plant-tip-row"><i style={{ background: "var(--pl-sun)" }} />Solar<b>{num(r.pv)} kW</b></p>
+                        <p className="plant-tip-row"><i style={{ background: "var(--pl-sky)" }} />Consumo<b>{num(r.load)} kW</b></p>
+                        <p className="plant-tip-row"><i style={{ background: "var(--pl-tide)" }} />Carga<b>{num(r.soc, 0)}%</b></p>
+                      </div>
+                    );
+                  }}
+                />
+                <Area yAxisId="kw" dataKey="pv" stroke="#f4a636" strokeWidth={2.2} fill="#f4a636" fillOpacity={0.13} connectNulls={false} isAnimationActive={false} />
+                <Line yAxisId="kw" dataKey="load" stroke="#e4f0f1" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
+                <Line yAxisId="pct" dataKey="soc" stroke="#5cc6c0" strokeWidth={2} strokeDasharray="4 4" dot={false} connectNulls={false} isAnimationActive={false} />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      )}
+      <p className="pe-foot">Potência em kW · carga da bateria em %</p>
+    </section>
+  );
+}
+
+/** Energia CA medida por 1% de SOC numa LUNA2000-215 (docs/engenharia/ENERGIA-CA-ENTREGUE-LUNA2000-215.md:
+ *  ~1,72–1,81 kWh). Usada na autonomia — não o rótulo de 215 kWh, que superestima ~15%. */
+const KWH_PER_PCT_UNIT = 1.75;
+
+function BatteryCard({ units, soc, load, sohs, offAt, cycles, onTech }: {
+  units: number;
+  soc: number | null;
+  load: number | null;
+  sohs: number[];
+  offAt: number | null;
+  cycles: { since: Date | string | null; cycles: number; warrantyCycles: number; cyclesPerDay: number; warrantyYears: number } | undefined;
+  onTech: () => void;
+}) {
+  const kwhPerPct = Math.max(1, units) * KWH_PER_PCT_UNIT;
+  const consuming = load != null && load > FLOW_MIN_KW;
+  const above = soc != null && offAt != null ? soc - offAt : null;
+  const autonomyH = consuming && above != null && above > 0 ? (above * kwhPerPct) / load! : null;
+  const autonomyText = autonomyH != null
+    ? `~${num(autonomyH, autonomyH < 10 ? 1 : 0)} h até ${offAt}%`
+    : soc == null ? "Não calculada"
+    : !consuming ? "Sem consumo agora"
+    : above != null && above <= 0 ? "No limite de desliga"
+    : "Não calculada";
+  const hasCycles = !!cycles && !!cycles.since && cycles.cycles > 0;
+  const left = hasCycles ? Math.max(0, cycles!.warrantyCycles - cycles!.cycles) : 0;
+  const years = hasCycles && cycles!.cyclesPerDay > 0 ? left / cycles!.cyclesPerDay / 365 : null;
+
+  return (
+    <section className="pe-card pe-bat" aria-labelledby="pe-battery">
+      <div className="pe-bat-text">
+        <h3 id="pe-battery">Dados da bateria</h3>
+        <p className="pe-bat-sub">Uso e disponibilidade</p>
+        <p className="pe-bat-note">
+          Autonomia = energia acima do limite de desliga ÷ consumo atual, com a capacidade medida em campo
+          (~{num(KWH_PER_PCT_UNIT * 100, 0)} kWh CA por unidade, não os 215 kWh do rótulo).
+          {years != null && (years > (cycles?.warrantyYears ?? 0)
+            ? ` No ritmo atual, os ciclos da garantia durariam ~${num(years, 0)} anos — o prazo de ${cycles!.warrantyYears} anos vence antes.`
+            : ` No ritmo atual, os ciclos da garantia se completam em ~${num(years, 1)} anos.`)}
+        </p>
+        <button type="button" className="pe-link" onClick={onTech}>Ver dados técnicos ↗</button>
+      </div>
+      <dl className="pe-bat-rows">
+        <div>
+          <dt>Ciclos acumulados</dt>
+          <dd className={hasCycles ? "pe-big" : "pe-na"}>
+            {hasCycles ? `≈ ${num(cycles!.cycles, 0)}` : "Não informado"}
+            {hasCycles && <small>de {num(cycles!.warrantyCycles, 0)} da garantia · desde {new Date(cycles!.since!).toLocaleDateString("pt-BR")}</small>}
+          </dd>
+        </div>
+        <div>
+          <dt>Saúde · SOH</dt>
+          <dd className={sohs.length ? undefined : "pe-na"}>{sohs.length ? sohs.map((v) => `${num(v, 0)}%`).join(" · ") : "Não informado"}</dd>
+        </div>
+        <div>
+          <dt>Autonomia</dt>
+          <dd className={autonomyH != null ? undefined : "pe-na"}>{autonomyText}</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
 function Stepper({ value, onChange, min, max, suffix = "" }: { value: number; onChange: (v: number) => void; min: number; max: number; suffix?: string }) {
   return (
     <span className="pc-stepper">
@@ -473,7 +603,7 @@ function Controle({ slug }: { slug: string }) {
   const liveWave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
   const cams = trpc.camera.list.useQuery(undefined, { refetchInterval: 60_000 }).data ?? [];
   const siteCams = (cams as Array<{ slug: string; cameras: Array<{ id: number; name: string }> }>).find((x) => x.slug === slug)?.cameras ?? [];
-  const actions = (trpc.bess.getActions.useQuery({ slug, limit: 25 }, { enabled: !!slug, refetchInterval: 60_000 }).data ?? []) as Array<{ id: number; timestamp: number; source: string; action: string; socAtTime: number | null; userName?: string | null }>;
+  const actions = trpc.bess.getActions.useQuery({ slug, limit: 25 }, { enabled: !!slug, refetchInterval: 60_000 }).data ?? [];
 
   const invalidate = () => { utils.bess.getSiteStatus.invalidate({ slug }); utils.bess.getActions.invalidate({ slug }); };
   const command = trpc.bess.command.useMutation({ onSuccess: (r) => { (r.success ? toast.success : toast.error)(r.message); invalidate(); }, onError: (e) => toast.error(e.message) });
@@ -797,32 +927,23 @@ export default function Plant() {
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           />
-          <div className="plant-strip">
-            {cycles && cycles.since && cycles.cycles > 0 && (() => {
-              const left = Math.max(0, cycles.warrantyCycles - cycles.cycles);
-              const years = cycles.cyclesPerDay > 0 ? left / cycles.cyclesPerDay / 365 : null;
-              return (
-                <details className="cycles">
-                  <summary>
-                    <span>Ciclos da bateria</span>
-                    <strong>cerca de {num(cycles.cycles, 0)} de {num(cycles.warrantyCycles, 0)}</strong>
-                    <i className="cycles-bar" role="img" aria-label={`${num((cycles.cycles / cycles.warrantyCycles) * 100)}% dos ciclos da garantia usados`}>
-                      <b style={{ ["--w" as string]: `${Math.max(1.5, Math.min(100, (cycles.cycles / cycles.warrantyCycles) * 100))}%` }} />
-                    </i>
-                  </summary>
-                  <p className="plant-note">
-                    Estimativa desde {new Date(cycles.since).toLocaleDateString("pt-BR")}: {num(cycles.dischargedKwh, 0)} kWh descarregados
-                    divididos por {num(cycles.usableKwh, 0)} kWh úteis, {num(cycles.cyclesPerDay, 2)} ciclo por dia.
-                    O que a bateria ciclou antes dessa data não está contado.
-                    {years != null && (years > cycles.warrantyYears
-                      ? ` Nesse ritmo os ciclos levariam cerca de ${num(years, 0)} anos; o prazo de ${cycles.warrantyYears} anos da garantia vence antes.`
-                      : ` Nesse ritmo os ciclos se completam em cerca de ${num(years, 1)} anos.`)}
-                  </p>
-                </details>
-              );
-            })()}
-            {spread >= 10 && <p className="plant-warn">Baterias com {num(spread, 0)} pontos de diferença de carga</p>}
+          <div className="pe-stack">
+            <EnergyChart slug={slug} />
+            <BatteryCard
+              units={batteries.length}
+              soc={soc}
+              load={load}
+              sohs={batteries.map((b) => pointValue(b, "battery_soh")).filter((v): v is number => v != null)}
+              offAt={s?.config.socMinDesliga ?? null}
+              cycles={cycles ?? undefined}
+              onTech={() => { setTab("leituras"); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+            />
           </div>
+          {spread >= 10 && (
+            <div className="plant-strip">
+              <p className="plant-warn">Baterias com {num(spread, 0)} pontos de diferença de carga</p>
+            </div>
+          )}
         </section>
         )}
 
