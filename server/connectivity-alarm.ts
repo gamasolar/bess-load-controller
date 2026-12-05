@@ -16,8 +16,9 @@
  * quando o problema está no servidor.
  */
 
-/** Controlador mudo por mais que isso (broker OK) → alarme. */
-export const AUTOMACAO_OFFLINE_THRESHOLD_MS = 15 * 60 * 1000;
+/** Controlador mudo por mais que isso (broker OK) → alarme.
+ *  30 min: absorve os blips curtos do link da planta sem perder queda real. */
+export const AUTOMACAO_OFFLINE_THRESHOLD_MS = 30 * 60 * 1000;
 
 /** Broker inalcançável por mais que isso → alarme. Menor porque é falha nossa. */
 export const BROKER_OFFLINE_THRESHOLD_MS = 5 * 60 * 1000;

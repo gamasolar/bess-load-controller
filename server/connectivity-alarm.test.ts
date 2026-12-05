@@ -15,18 +15,18 @@ describe("decideAutomacaoAlarm", () => {
     if (a.kind === "MARK_OFFLINE") expect(a.since.getTime()).toBe(NOW);
   });
 
-  it("não alarma antes do limite de 15min", () => {
-    const a = decideAutomacaoAlarm({ brokerConnected: true, automacaoOnline: false, offlineSince: minutesAgo(14), now: NOW });
+  it("não alarma antes do limite de 30min", () => {
+    const a = decideAutomacaoAlarm({ brokerConnected: true, automacaoOnline: false, offlineSince: minutesAgo(29), now: NOW });
     expect(a.kind).toBe("NONE");
   });
 
-  it("alarma exatamente no limite de 15min", () => {
+  it("alarma exatamente no limite de 30min", () => {
     const a = decideAutomacaoAlarm({
       brokerConnected: true, automacaoOnline: false,
       offlineSince: new Date(NOW - AUTOMACAO_OFFLINE_THRESHOLD_MS), now: NOW,
     });
     expect(a.kind).toBe("OPEN_ALARM");
-    if (a.kind === "OPEN_ALARM") expect(a.offlineMinutes).toBe(15);
+    if (a.kind === "OPEN_ALARM") expect(a.offlineMinutes).toBe(30);
   });
 
   it("reporta a duração real em quedas longas (caso Barragem 29-30/08: 16h)", () => {

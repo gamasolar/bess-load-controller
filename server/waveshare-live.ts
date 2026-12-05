@@ -22,8 +22,9 @@ import { parseHosts } from "./smartlogger-live";
 export const ALARM_TYPE_RELE_OFFLINE = "RELE_OFFLINE";
 export const ALARM_TYPE_DIVERGENCIA_RETORNO = "DIVERGENCIA_RETORNO";
 
-/** Relé inalcançável por mais que isso → alarme crítico (o controlador sumiu). */
-export const RELE_OFFLINE_THRESHOLD_MS = 15 * 60 * 1000;
+/** Relé inalcançável por mais que isso → alarme crítico (o controlador sumiu).
+ *  30 min: absorve os blips curtos do link Starlink/WireGuard da planta sem perder queda real. */
+export const RELE_OFFLINE_THRESHOLD_MS = 30 * 60 * 1000;
 /** Leitura mais velha que isso conta como "não fresca" (não dá pra confiar no estado). */
 const STALE_MS = 45_000;
 
