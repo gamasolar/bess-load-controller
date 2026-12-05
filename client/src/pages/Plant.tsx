@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useRoute } from "wouter";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
@@ -12,7 +13,7 @@ type Outputs = inferRouterOutputs<AppRouter>;
 export type Device = Outputs["telemetry"]["site"]["devices"][number];
 type Point = Device["points"][number];
 
-type TabId = "agora" | "inversores" | "historico" | "leituras";
+type TabId = "agora" | "controle" | "inversores" | "historico" | "leituras";
 
 /** Conexão lenta ou economia de dados: mostra só a imagem, sem vídeo. */
 const slowLink = (() => {
@@ -449,6 +450,130 @@ function shortLabel(label: string, group: string): string {
   return label;
 }
 
+function Stepper({ value, onChange, min, max, suffix = "" }: { value: number; onChange: (v: number) => void; min: number; max: number; suffix?: string }) {
+  return (
+    <span className="pc-stepper">
+      <button type="button" aria-label="Diminuir" onClick={() => onChange(Math.max(min, value - 1))}>−</button>
+      <b>{value}{suffix}</b>
+      <button type="button" aria-label="Aumentar" onClick={() => onChange(Math.min(max, value + 1))}>+</button>
+    </span>
+  );
+}
+
+const SRC_LABEL: Record<string, string> = { AUTO: "Automático", MANUAL: "Manual", BLACKOUT: "Proteção", SYSTEM: "Sistema" };
+const ACT_LABEL: Record<string, string> = { TURN_ON: "Ligou a bomba", TURN_OFF: "Desligou a bomba", MODE_CHANGE: "Mudou o modo", CONFIG_CHANGE: "Mudou a configuração", ALERT: "Alerta" };
+
+/** Operação da bomba + limites + câmera + histórico. Reusa as mesmas rotas da
+ *  operação (command/setControlMode/updateConfigV2) e a mesma trava: o dashboard
+ *  só comanda pela via legada (sonoff); onde há relé Waveshare, quem comanda é o
+ *  Pi na planta (supervisão, Fase 2). Nada do laço de controle é tocado. */
+function Controle({ slug }: { slug: string }) {
+  const utils = trpc.useUtils();
+  const status = trpc.bess.getSiteStatus.useQuery({ slug }, { enabled: !!slug, refetchInterval: 30_000 });
+  const liveWave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
+  const cams = trpc.camera.list.useQuery(undefined, { refetchInterval: 60_000 }).data ?? [];
+  const siteCams = (cams as Array<{ slug: string; cameras: Array<{ id: number; name: string }> }>).find((x) => x.slug === slug)?.cameras ?? [];
+  const actions = (trpc.bess.getActions.useQuery({ slug, limit: 25 }, { enabled: !!slug, refetchInterval: 60_000 }).data ?? []) as Array<{ id: number; timestamp: number; source: string; action: string; socAtTime: number | null; userName?: string | null }>;
+
+  const invalidate = () => { utils.bess.getSiteStatus.invalidate({ slug }); utils.bess.getActions.invalidate({ slug }); };
+  const command = trpc.bess.command.useMutation({ onSuccess: (r) => { (r.success ? toast.success : toast.error)(r.message); invalidate(); }, onError: (e) => toast.error(e.message) });
+  const setMode = trpc.bess.setControlMode.useMutation({ onSuccess: (r) => { (r.success ? toast.success : toast.error)(r.message); invalidate(); }, onError: (e) => toast.error(e.message) });
+  const saveLimits = trpc.bess.updateConfigV2.useMutation({ onSuccess: (r) => { (r.success ? toast.success : toast.error)(r.success ? "Limites salvos." : r.message); invalidate(); }, onError: (e) => toast.error(e.message) });
+
+  const s = status.data;
+  const [lim, setLim] = useState<{ off: number; on: number; cd: number } | null>(null);
+  useEffect(() => { if (s && lim === null) setLim({ off: s.config.socMinDesliga, on: s.config.socMinReliga, cd: s.config.cooldownAcao ?? 5 }); }, [s, lim]);
+
+  if (!s) return <p className="plant-note">Lendo o estado da planta…</p>;
+
+  const hasWave = !!liveWave;
+  const waveOk = hasWave && !!liveWave!.ok && liveWave!.ageMs < 30_000;
+  const sonoffOnline = !!s.state.sonoffOnline;
+  const hasAutomation = hasWave || !!s.site.mqttTopic;
+  const automationOnline = hasWave ? waveOk : sonoffOnline;
+  const canCommand = !hasWave && sonoffOnline;
+  const mode = s.config.controlMode;
+  const pumpState = s.derived.pumpState;
+  const dirty = !!lim && (lim.off !== s.config.socMinDesliga || lim.on !== s.config.socMinReliga || lim.cd !== (s.config.cooldownAcao ?? 5));
+  const limErr = lim && lim.on - lim.off < 3 ? "A religa precisa ficar ao menos 3 pontos acima da desliga." : null;
+
+  return (
+    <div className="pc">
+      <section className="pc-card">
+        <h3>Operação da bomba</h3>
+        <p className="pc-sub">
+          Controlador <b data-tone={automationOnline ? "ok" : "bad"}>{!hasAutomation ? "não instalado" : hasWave ? (waveOk ? "relé online" : "relé sem resposta") : automationOnline ? "online" : "sem comunicação"}</b>
+          {" · "}Modo <b>{mode === "AUTO" ? "automático" : "manual"}</b>
+          {pumpState && <> · Bomba <b data-tone={pumpState === "ON" ? "ok" : "idle"}>{pumpState === "ON" ? "ligada" : pumpState === "OFF" ? "desligada" : "—"}</b></>}
+        </p>
+        <div className="pc-actions">
+          <button type="button" className="pc-btn pc-on" disabled={!canCommand || command.isPending} onClick={() => command.mutate({ slug, action: "on" })}>Ligar bomba</button>
+          <button type="button" className="pc-btn pc-off" disabled={!canCommand || command.isPending} onClick={() => command.mutate({ slug, action: "off" })}>Desligar</button>
+          <button type="button" className="pc-btn pc-ghost" disabled={setMode.isPending} onClick={() => setMode.mutate({ slug, mode: mode === "AUTO" ? "MANUAL" : "AUTO" })}>Mudar para {mode === "AUTO" ? "manual" : "automático"}</button>
+        </div>
+        {hasWave
+          ? <p className="pc-note">A bomba é comandada pelo controlador na planta (relé). O comando pelo dashboard entra na Fase 2, depois do teste em campo.</p>
+          : !hasAutomation ? <p className="pc-note">Bomba operada no local; sem automação cadastrada.</p>
+          : !automationOnline ? <p className="pc-note pc-warn">Automação sem comunicação: um comando enviado agora não chega à bomba.</p>
+          : null}
+      </section>
+
+      <section className="pc-card">
+        <h3>Limites de operação</h3>
+        {lim && (
+          <>
+            <div className="pc-lim">
+              <div><span>Desliga em</span><Stepper value={lim.off} min={5} max={60} suffix="%" onChange={(v) => setLim({ ...lim, off: v })} /></div>
+              <div><span>Religa em</span><Stepper value={lim.on} min={10} max={80} suffix="%" onChange={(v) => setLim({ ...lim, on: v })} /></div>
+              <div><span>Cooldown</span><Stepper value={lim.cd} min={0} max={30} suffix=" min" onChange={(v) => setLim({ ...lim, cd: v })} /></div>
+            </div>
+            <p className="pc-note">Janela horária {s.config.horarioLiberacao}–{s.config.horarioCorte}. A faixa é a regra: desliga no limite inferior e religa no superior, dentro da janela.</p>
+            {limErr && <p className="pc-note pc-warn">{limErr}</p>}
+            <div className="pc-actions">
+              <button type="button" className="pc-btn pc-save" disabled={!dirty || !!limErr || saveLimits.isPending} onClick={() => saveLimits.mutate({ slug, socMinDesliga: lim.off, socMinReliga: lim.on, cooldownAcao: lim.cd })}>Salvar limites</button>
+              {dirty && <button type="button" className="pc-btn pc-ghost" onClick={() => setLim({ off: s.config.socMinDesliga, on: s.config.socMinReliga, cd: s.config.cooldownAcao ?? 5 })}>Desfazer</button>}
+            </div>
+          </>
+        )}
+      </section>
+
+      {siteCams.length > 0 && (
+        <section className="pc-card">
+          <h3>Câmera · casa de bombas</h3>
+          <div className="pc-cams">
+            {siteCams.map((c) => (
+              <Link key={c.id} href={`/cameras/${c.id}`} className="pc-cam">
+                <img src={`/api/camera/${c.id}/frame.jpg`} alt={c.name} loading="lazy" />
+                <span className="pc-cam-live"><i />ao vivo</span>
+                <span className="pc-cam-name">{c.name} <small>abrir →</small></span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="pc-card">
+        <h3>Histórico de ações</h3>
+        {actions.length === 0
+          ? <p className="plant-note">Nenhuma ação registrada ainda.</p>
+          : (
+            <ul className="pc-hist">
+              {actions.map((a) => (
+                <li key={a.id}>
+                  <time>{new Date(a.timestamp).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time>
+                  <span className="pc-src" data-src={a.source}>{SRC_LABEL[a.source] ?? a.source}</span>
+                  <span className="pc-act">{ACT_LABEL[a.action] ?? a.action}</span>
+                  {a.socAtTime != null && <span className="pc-soc">SOC {a.socAtTime}%</span>}
+                  {a.userName && <span className="pc-user">{a.userName}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+      </section>
+    </div>
+  );
+}
+
 export default function Plant() {
   const [, params] = useRoute("/planta/:slug");
   const slug = params?.slug ?? "";
@@ -478,6 +603,7 @@ export default function Plant() {
 
   const nav = (
     <nav className="plant-nav" aria-label="Plantas">
+      <span className="plant-brand"><img src="/gama-mark.png" alt="" />GAMA<b>SOLAR</b></span>
       <Link href="/" className="plant-back">Voltar à operação</Link>
       {(sites ?? []).map((s) => (
         <Link key={s.slug} href={`/planta/${s.slug}`} aria-current={s.slug === slug ? "page" : undefined}>{s.name}</Link>
@@ -621,6 +747,7 @@ export default function Plant() {
       <div className="plant-tabs" role="tablist" aria-label="Seções da planta">
         {([
           ["agora", "Agora"],
+          ["controle", "Controle"],
           ["inversores", `Inversores${inverters.length ? ` (${inverters.length})` : ""}`],
           ["historico", "Histórico"],
           ["leituras", "Todas as leituras"],
@@ -697,6 +824,14 @@ export default function Plant() {
             {spread >= 10 && <p className="plant-warn">Baterias com {num(spread, 0)} pontos de diferença de carga</p>}
           </div>
         </section>
+        )}
+
+        {tab === "controle" && (
+          <section className="plant-section" aria-labelledby="pl-ctl">
+            <h2 id="pl-ctl">Controle</h2>
+            <p className="plant-lead">Operação da bomba, limites de carga e o histórico do que o sistema fez.</p>
+            <Controle slug={slug} />
+          </section>
         )}
 
         {tab === "inversores" && (inverters.length === 0
