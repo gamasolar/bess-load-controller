@@ -185,8 +185,11 @@ export default function Cena() {
 
   const vals = useMemo(() => {
     if (!data) return null;
-    return buildCena(data, plants.length ? plants : [{ slug, name: data.name, soc: data.soc, warn: data.alarmCount > 0 }], ui,
+    const v = buildCena(data, plants.length ? plants : [{ slug, name: data.name, soc: data.soc, warn: data.alarmCount > 0 }], ui,
       (p) => setUi((u) => ({ ...u, ...p })), (to) => navigate(`/planta/${to}/sinotico`), wide);
+    // Botões para as telas de controle, histórico e medições (mesmo visual).
+    const tab = (aba: string) => () => navigate(`/planta/${slug}/sinotico/${aba}`);
+    return { ...v, goCtl: tab("controle"), goHist: tab("historico"), goMed: tab("medicoes") };
   }, [data, plants, ui, wide, slug, navigate]);
 
   if (status === null) return <p style={{ color: "#F3EEE8", background: "#100E13", minHeight: "100vh", margin: 0, padding: 24, fontFamily: "Inter, system-ui" }}>Planta não encontrada.</p>;
