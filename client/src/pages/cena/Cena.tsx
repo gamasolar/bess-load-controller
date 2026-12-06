@@ -190,7 +190,7 @@ export default function Cena() {
       (p) => setUi((u) => ({ ...u, ...p })), (to) => navigate(`/planta/${to}/sinotico`), wide);
     // Botões para as telas de controle, histórico e medições (mesmo visual).
     const tab = (aba: string) => () => navigate(`/planta/${slug}/sinotico/${aba}`);
-    return { ...v, goCtl: tab("controle"), goHist: tab("historico"), goMed: tab("medicoes") };
+    return { ...v, goCtl: tab("controle"), goHist: tab("historico"), goMed: tab("medicoes"), goEq: tab("equipamentos") };
   }, [data, plants, ui, wide, slug, navigate]);
 
   if (status === null) return <p style={{ color: "#F3EEE8", background: "#100E13", minHeight: "100vh", margin: 0, padding: 24, fontFamily: "Inter, system-ui" }}>Planta não encontrada.</p>;

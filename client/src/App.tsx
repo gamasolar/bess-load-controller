@@ -36,7 +36,7 @@ export default function App() {
   }
 
   // Controle, histórico e medições no mesmo visual da Cena única.
-  if (/^\/planta\/[^/]+\/sinotico\/(controle|historico|medicoes)\/?$/.test(location)) {
+  if (/^\/planta\/[^/]+\/sinotico\/(controle|historico|medicoes|equipamentos)\/?$/.test(location)) {
     return (
       <ThemeProvider defaultTheme="dark">
         <CenaAbas />

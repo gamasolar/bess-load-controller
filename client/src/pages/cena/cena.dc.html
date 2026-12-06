@@ -306,7 +306,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 </sc-if>
 
 <sc-if value="{{pCtrl}}" hint-placeholder-val="{{false}}">
-<div style="display: flex; gap: 10px"><div style="min-width: 0"><div class="d" style="font-size: 19px; font-weight: 700; line-height: 1.15">QGBT e automação</div><div style="font-size: 13px; color: var(--mut)">{{ctrlSub}}</div></div><button onClick="{{goCtl}}" style="flex: none; align-self: center; margin-left: auto; height: 36px; padding: 0 12px; border-radius: 18px; background: var(--well); border: 1px solid var(--line); color: var(--brandink); font-size: 13px; font-weight: 600; white-space: nowrap">Controle</button></div>
+<div style="display: flex; gap: 10px"><div style="min-width: 0"><div class="d" style="font-size: 19px; font-weight: 700; line-height: 1.15">QGBT e automação</div><div style="font-size: 13px; color: var(--mut)">{{ctrlSub}}</div></div><button onClick="{{goEq}}" style="flex: none; align-self: center; margin-left: auto; height: 36px; padding: 0 12px; border-radius: 18px; background: var(--well); border: 1px solid var(--line); color: var(--brandink); font-size: 13px; font-weight: 600; white-space: nowrap">Equipamentos</button></div>
 <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px">
 <sc-for list="{{chans}}" as="h" hint-placeholder-count="3">
 <li style="display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 4px 12px; border-radius: 12px; background: var(--well); font-size: 13px; line-height: 1.25"><b>{{h.name}}</b><span style="color: {{h.ink}}; text-align: right">{{h.state}}</span></li>

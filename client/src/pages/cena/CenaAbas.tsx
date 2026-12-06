@@ -19,7 +19,7 @@ import "./cena-abas.css";
 type Outputs = inferRouterOutputs<AppRouter>;
 type Device = Outputs["telemetry"]["site"]["devices"][number];
 type Point = Device["points"][number];
-type Aba = "controle" | "historico" | "medicoes";
+type Aba = "controle" | "historico" | "medicoes" | "equipamentos";
 
 const FONTS = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap";
 const C = { sun: "#FFC247", bat: "#3FD08A", load: "#6FA4FF", load2: "#B79CFF", crit: "#FF7A5C", warn: "#FFB020", water: "#5CC8FF", ink: "#F3EEE8", mut: "#ABA3B1", line: "rgba(255,255,255,.13)" };
@@ -514,6 +514,103 @@ function Medicoes({ slug, devices, loading }: { slug: string; devices: Device[];
   );
 }
 
+/* ───────────────────────────── Equipamentos ───────────────────────────── */
+
+type Row = { name: string; model?: string | null; ids?: string; via: string; state: string; tone: "ok" | "warn" | "off"; extra?: string };
+
+const badState = /falha|parad|deslig|desconect|offline|sem comunica|anormal/i;
+function cloudRow(d: Device, title: string): Row {
+  const st = d.summary.status ?? "sem informação de estado";
+  const old = d.ageSeconds == null || d.ageSeconds > 45 * 60;
+  return {
+    name: title, model: d.model,
+    ids: [d.serial && `Nº de série ${d.serial}`, d.firmware && `firmware ${d.firmware}`].filter(Boolean).join(", "),
+    via: `pela nuvem do fabricante, leitura ${ago(d.ageSeconds)}`,
+    state: old ? `${st} (leitura antiga)` : st,
+    tone: badState.test(st) || old ? "warn" : "ok",
+  };
+}
+
+function CamState({ id }: { id: number }) {
+  const [ok, setOk] = useState<boolean | null>(null);
+  return (
+    <>
+      <img src={`/api/camera/${id}/frame.jpg`} alt="" style={{ display: "none" }} onLoad={() => setOk(true)} onError={() => setOk(false)} />
+      <span className="cx-pill" data-tone={ok ? "ok" : ok === false ? "warn" : undefined}><i />{ok ? "imagem chegando" : ok === false ? "sem imagem" : "conferindo…"}</span>
+    </>
+  );
+}
+
+function PlantEquip({ slug, current }: { slug: string; current: boolean }) {
+  const s = trpc.bess.getSiteStatus.useQuery({ slug }, { refetchInterval: 30_000 }).data;
+  const tele = trpc.telemetry.site.useQuery({ slug }, { refetchInterval: 60_000, retry: false }).data;
+  const sl = trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 10_000, retry: false });
+  const wave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false });
+  const cams = trpc.camera.list.useQuery(undefined, { refetchInterval: 5 * 60_000, retry: false }).data ?? [];
+  const siteCams = (cams as Array<{ slug: string; cameras: Array<{ id: number; name: string }> }>).find((c) => c.slug === slug)?.cameras ?? [];
+  const devices = sortDevices(tele?.devices ?? []);
+  let ni = 0, nb = 0;
+  const rows: Row[] = devices.map((d) => cloudRow(d, devName(d, d.kind === "ess" ? nb++ : ni++)));
+
+  const slD = sl.data;
+  const slFresh = !!slD && slD.ok && slD.ageMs < 30_000;
+  rows.push(sl.isLoading ? { name: "Concentrador da usina", via: "leitura direta pela rede da usina", state: "conferindo…", tone: "off" }
+    : !slD ? { name: "Concentrador da usina", via: "leitura direta pela rede da usina", state: "leitura direta não ligada no sistema", tone: "off" }
+    : { name: "Concentrador da usina", via: "leitura direta pela rede da usina, a cada 10 s", state: slFresh ? `respondendo, leitura há ${Math.round(slD.ageMs / 1000)} s` : `sem resposta desde ${new Date(slD.readAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`, tone: slFresh ? "ok" : "warn",
+        extra: nn(slD.pcsRunning) != null ? `${slD.pcsRunning} conversor${slD.pcsRunning === 1 ? "" : "es"} da bateria em operação` : undefined });
+
+  const w = wave.data;
+  const wFresh = !!w && w.ok && w.ageMs < 30_000;
+  rows.push(wave.isLoading ? { name: "Controlador da bomba (relé)", via: "pela rede da usina", state: "conferindo…", tone: "off" }
+    : !w ? { name: "Controlador da bomba (relé)", via: "pela rede da usina", state: "sem supervisão no sistema", tone: "off" }
+    : { name: "Controlador da bomba (relé)", via: "pela rede da usina, a cada 10 s", state: wFresh ? "respondendo" : "sem resposta", tone: wFresh ? "ok" : "warn",
+        extra: wFresh ? `saída 1 ${w.pumpRelayClosed ? "fechada" : "aberta"}${w.contactorConfirmed == null ? ", sem retorno do contator" : w.contactorConfirmed ? ", contator confirmou" : ", contator não confirmou"}` : undefined });
+
+  const okN = rows.filter((r) => r.tone === "ok").length;
+  const lastCloud = s?.state.lastTelemetryAt ? Math.round((Date.now() - new Date(s.state.lastTelemetryAt).getTime()) / 1000) : null;
+  return (
+    <section className="cx-card" aria-labelledby={`cx-eq-${slug}`} data-current={current}>
+      <header>
+        <div>
+          <h2 id={`cx-eq-${slug}`} className="d">{s ? plantName(s.site.name) : slug}</h2>
+          <p className="cx-sub">{okN} de {rows.length + siteCams.length} equipamentos respondendo agora. Última leitura da nuvem {ago(lastCloud)}.</p>
+        </div>
+      </header>
+      <ul className="cx-equip">
+        {rows.map((r) => (
+          <li key={r.name}>
+            <div>
+              <b>{r.name}</b>{r.model && <span className="cx-model">{r.model}</span>}
+              {r.ids && <small>{r.ids}</small>}
+              <small>{r.via}{r.extra ? `. ${r.extra}` : ""}</small>
+            </div>
+            <span className="cx-pill" data-tone={r.tone === "off" ? undefined : r.tone}><i />{r.state}</span>
+          </li>
+        ))}
+        {siteCams.map((c) => (
+          <li key={c.id}>
+            <div><b>Câmera</b><span className="cx-model">{c.name}</span><small>pela rede da usina</small></div>
+            <CamState id={c.id} />
+          </li>
+        ))}
+        {siteCams.length === 0 && (
+          <li><div><b>Câmera</b><small>nenhuma câmera cadastrada nesta planta</small></div><span className="cx-pill"><i />sem câmera</span></li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
+function Equipamentos({ slug, slugs }: { slug: string; slugs: string[] }) {
+  const order = [slug, ...slugs.filter((x) => x !== slug)];
+  return (
+    <>
+      <p className="cx-sub" style={{ margin: 0 }}>Modelo, identificação e situação de conexão de cada equipamento, nas duas microrredes.</p>
+      <div className="cx-cols cx-even">{order.map((x) => <PlantEquip key={x} slug={x} current={x === slug} />)}</div>
+    </>
+  );
+}
+
 /* ───────────────────────────── Página ───────────────────────────── */
 
 export default function CenaAbas() {
@@ -541,7 +638,7 @@ export default function CenaAbas() {
   const live = fresh ? "ao vivo" : lastAt ? `leitura de ${lastAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "sem leitura";
   const name = status ? plantName(status.site.name) : "";
 
-  useEffect(() => { document.title = `${name || "Planta"}: ${aba === "controle" ? "Controle" : aba === "historico" ? "Histórico" : "Medições"}`; }, [name, aba]);
+  useEffect(() => { document.title = `${name || "Planta"}: ${aba === "controle" ? "Controle" : aba === "historico" ? "Histórico" : aba === "medicoes" ? "Medições" : "Equipamentos"}`; }, [name, aba]);
 
   if (status === null) return <div className="cx"><p className="cx-note" style={{ margin: 24 }}>Planta não encontrada.</p></div>;
 
@@ -563,7 +660,7 @@ export default function CenaAbas() {
         </div>
         <nav className="cx-seg cx-tabs" aria-label="Seções da planta">
           <Link href={`/planta/${slug}/sinotico`}>Cena</Link>
-          {([["controle", "Controle"], ["historico", "Histórico"], ["medicoes", "Medições"]] as const).map(([id, label]) => (
+          {([["controle", "Controle"], ["historico", "Histórico"], ["medicoes", "Medições"], ["equipamentos", "Equipamentos"]] as const).map(([id, label]) => (
             <Link key={id} href={`/planta/${slug}/sinotico/${id}`} aria-current={aba === id ? "page" : undefined}>{label}</Link>
           ))}
         </nav>
@@ -572,6 +669,7 @@ export default function CenaAbas() {
         {aba === "controle" && <Controle slug={slug} />}
         {aba === "historico" && <><EnergyCard slug={slug} /><DeviceHistory key={slug} devices={devices} /></>}
         {aba === "medicoes" && <Medicoes slug={slug} devices={devices} loading={tele.isLoading} />}
+        {aba === "equipamentos" && <Equipamentos slug={slug} slugs={plants.length ? plants.map((p) => p.slug) : [slug]} />}
       </main>
     </div>
   );
