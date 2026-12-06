@@ -9,6 +9,7 @@ import AcceptInvitation from "@/pages/AcceptInvitation";
 import Tablet from "@/pages/Tablet";
 import Plant from "@/pages/Plant";
 import Scada from "@/pages/Scada";
+import Cena from "@/pages/cena/Cena";
 import Cameras from "@/pages/Cameras";
 import CameraView from "@/pages/CameraView";
 
@@ -28,6 +29,16 @@ export default function App() {
     return (
       <ThemeProvider defaultTheme="dark">
         <AcceptInvitation />
+        <Toaster />
+      </ThemeProvider>
+    );
+  }
+
+  // Cena única da planta (novo front, fiel ao canvas de design), fora do layout com menu.
+  if (/^\/planta\/[^/]+\/sinotico\/?$/.test(location)) {
+    return (
+      <ThemeProvider defaultTheme="dark">
+        <Cena />
         <Toaster />
       </ThemeProvider>
     );
