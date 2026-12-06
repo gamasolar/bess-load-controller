@@ -35,11 +35,19 @@ type Sel = Grupo;
 
 const LAYERS: Array<[Layer, string]> = [["pot", "Potência"], ["ele", "Elétrica"], ["est", "Estado"], ["ala", "Alarmes"]];
 /** Segunda carga por planta. Fixo no front até o back conhecer a carga (ver a proposta). */
-const REDE: Record<string, { pocos: number }> = { barragem: { pocos: 2 }, piscinao: { pocos: 3 } };
+const REDE: Record<string, { resumo: string; titulo: string; equipamentos?: string[] }> = {
+  barragem: { resumo: "2 poços", titulo: "2 poços artesianos" },
+  // Relação do operador (06/12/2026). Juntas ~50 CV; medido ~30 kW com tudo ligado.
+  piscinao: {
+    resumo: "4 bombas",
+    titulo: "4 bombas, 50 CV",
+    equipamentos: ["Submersa 7,5 CV", "Submersa 12,5 CV", "Submersa 15 CV", "Centrífuga 15 CV"],
+  },
+};
 /**
  * A que carga da cena corresponde o consumo medido da planta (o back só conhece uma carga por site).
  * Piscinão: a bomba de 100 CV não parte sem VFD e é só manual; o que roda e o que a automação da planta
- * comanda é o contator da rede aérea (3 poços). Lá, o consumo medido vai para a rede aérea e a bomba
+ * comanda é o contator da rede aérea (3 submersas e 1 centrífuga, 50 CV). Lá, o consumo medido vai para a rede aérea e a bomba
  * aparece como manual, em campo. Barragem: o consumo é das bombas.
  */
 const CARGA: Record<string, "bomba" | "rede"> = { barragem: "bomba", piscinao: "rede" };
@@ -220,7 +228,7 @@ export default function Sinotico() {
   const state: Record<Sel, string> = { sol: sunny ? ok : off, inv: ok, bat: ok, bomba: pumpOn ? ok : off, rede: redeOn ? ok : off, ctrl: !hasAutomation ? off : automationOnline ? ok : warn };
   const tone = (g: Sel) => (layer === "ala" ? (warnAt.has(g) ? warn : "rgba(171,163,177,.35)") : layer === "est" ? state[g] : role[g]);
   const sign = (battery ?? 0) >= 0 ? "+" : "−";
-  const pocos = rede ? `${rede.pocos} poços` : undefined;
+  const pocos = rede ? rede.resumo : undefined;
   const redePot: [string, string?] = loadIsRede ? [redeOn ? `${num(load)} kW` : "parada", pocos] : ["em breve"];
   const bombaPot: [string, string?] = loadIsRede ? ["manual", "em campo"] : [pumpOn ? `${num(load)} kW` : pumpWord];
   const text: Record<Layer, Record<"sol" | "bat" | "bomba" | "rede", [string, string?]>> = {
@@ -387,12 +395,13 @@ export default function Sinotico() {
           <>
             {loadIsRede ? (
               <>
-                <div className="sn-title"><div><h2>Rede aérea {redeWord}</h2><p>{rede ? `${rede.pocos} poços artesianos` : "poços artesianos"}{redeOn ? `, ${num(load)} kW` : ""}</p></div><span className="sn-badge" data-tone="ok">Automação na planta</span></div>
-                <p className="sn-box">É a carga que a automação da planta comanda, pelo contator da rede aérea. Os poços partem sozinhos ao energizar a rede. O consumo mostrado é o da planta inteira; a leitura e o comando do contator pelo painel entram quando o controlador desta planta for cadastrado no sistema.</p>
+                <div className="sn-title"><div><h2>Rede aérea {redeWord}</h2><p>{rede ? rede.titulo : "rede aérea"}{redeOn ? `, ${num(load)} kW agora` : ""}</p></div><span className="sn-badge" data-tone="ok">Automação na planta</span></div>
+                <p className="sn-box">É a carga que a automação da planta comanda, pelo contator da rede aérea. As bombas partem sozinhas ao energizar a rede. O consumo mostrado é o da planta inteira (com todas ligadas, ~30 kW); a leitura e o comando do contator pelo painel entram quando o controlador desta planta for cadastrado no sistema.</p>
+                {rede?.equipamentos && <dl className="sn-facts">{rede.equipamentos.map((e, i) => <Fact key={i} k={`Bomba ${i + 1}`} v={e} />)}</dl>}
               </>
             ) : (
               <>
-                <div className="sn-title"><div><h2>Rede aérea</h2><p>{rede ? `${rede.pocos} poços artesianos` : "não cadastrada"}</p></div><span className="sn-badge" data-tone="warn">Em breve</span></div>
+                <div className="sn-title"><div><h2>Rede aérea</h2><p>{rede ? rede.titulo : "não cadastrada"}</p></div><span className="sn-badge" data-tone="warn">Em breve</span></div>
                 <p className="sn-box">A leitura e o comando desta carga entram quando o sistema passar a conhecer a segunda carga da planta. Os poços partem sozinhos ao energizar a rede.</p>
               </>
             )}

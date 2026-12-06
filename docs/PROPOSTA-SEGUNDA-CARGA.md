@@ -9,7 +9,7 @@ Status: **proposta, nada implementado**. Este documento acompanha o novo front
 | Planta | Carga 1 | Carga 2 |
 |---|---|---|
 | Barragem | 2 bombas de 30 CV. Painel com contator (K1) e chave manual. Chave em automático: o sistema decide pela faixa. Chave em manual: operador em campo. | Rede aérea com 2 poços artesianos. Outro contator (K2), comandado por um segundo canal do relé. |
-| Piscinão | 1 bomba de 100 CV (irrigação do café). Só manual, pelos operadores em campo. | Rede aérea com 3 poços. Um contator, ligado ou desligado pelo sistema, no automático ou pelo operador no sistema. |
+| Piscinão | 1 bomba de 100 CV (irrigação do café). Só manual, pelos operadores em campo. | Rede aérea com 4 bombas (submersas de 7,5, 12,5 e 15 CV e centrífuga de 15 CV; ~50 CV, ~30 kW medidos com todas ligadas). Um contator, ligado ou desligado pelo sistema, no automático ou pelo operador no sistema. |
 
 Os painéis dos poços ficam sempre em "ligar": energizou a rede, eles partem.
 
