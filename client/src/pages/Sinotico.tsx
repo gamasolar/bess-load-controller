@@ -56,12 +56,23 @@ function duration(seconds: number | null | undefined): string {
   const m = Math.round((seconds % 3600) / 60);
   return h > 0 ? `${h} h ${String(m).padStart(2, "0")}` : `${m} min`;
 }
-/** A que equipamento um alarme pertence, pelo tipo gravado. Sem palpite fino: o que não casa vai para a automação. */
-function alarmTarget(type: string): Sel {
+/**
+ * A que equipamento um alarme pertence. Tipos reais gravados em bess_alarms (conferido em 05/12/2026):
+ * SOC_CRITICO, SOC_BAIXO_NOITE → bateria; BOMBA_LIGADA_SEM_SOL, CARGA_NOTURNA_ALTA → carga;
+ * RELE_OFFLINE, AUTOMACAO_OFFLINE, DIVERGENCIA_RETORNO, MQTT_BROKER_OFFLINE, RATE_LIMIT_FUSIONSOLAR → automação.
+ * Os do fabricante (HUAWEI_<código>) não dizem o equipamento no tipo: a descrição começa com o nome
+ * dele ("INV1, INV2: …", "BESS: …", "Logger-…: …"). O que não casa vai para a automação.
+ */
+function alarmTarget(type: string, description: string): Sel {
   const t = type.toUpperCase();
-  if (/LOAD|PUMP|BOMBA/.test(t)) return "bomba";
-  if (/SOC|BATT|ESS|BESS/.test(t)) return "bat";
-  if (/INV|PV|STRING|SOLAR/.test(t)) return "inv";
+  if (t.startsWith("HUAWEI_")) {
+    const who = description.split(":")[0].toUpperCase();
+    if (/\bINV/.test(who)) return "inv";
+    if (/BESS|ESS|BATT/.test(who)) return "bat";
+    return "ctrl";
+  }
+  if (/^SOC_|BATT/.test(t)) return "bat";
+  if (/BOMBA|CARGA|LOAD|PUMP/.test(t)) return "bomba";
   return "ctrl";
 }
 
@@ -163,7 +174,7 @@ export default function Sinotico() {
 
   const rede = REDE[slug] ?? null;
   const cam = (cams as Array<{ slug: string; cameras: Array<{ id: number; name: string }> }>).find((x) => x.slug === slug)?.cameras[0] ?? null;
-  const warnAt = new Set<Sel>(alarms.map((a) => alarmTarget(String((a as { type?: string }).type ?? ""))));
+  const warnAt = new Set<Sel>(alarms.map((a) => alarmTarget(String(a.type ?? ""), String(a.description ?? ""))));
   const socs = batteries.map((b) => point(b, "battery_soc")).filter((v): v is number => v != null);
 
   // ── Cores e textos por camada ───────────────────────────────────────────
