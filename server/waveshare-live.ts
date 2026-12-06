@@ -49,6 +49,21 @@ export function isContactorAuxWired(slug: string): boolean {
     .split(",").map((s) => s.trim()).filter(Boolean).includes(slug);
 }
 
+/**
+ * Entrada digital do contato auxiliar do contator da REDE AÉREA, por planta.
+ * `WAVESHARE_REDE_AUX=barragem=2,piscinao=1` (slug=número da DI, 1 a 8). Fato de fiação,
+ * declarado à mão. Só leitura: mostra se o contator da rede está fechado; não abre alarme
+ * (o sistema não comanda a rede, então não há o que divergir).
+ */
+export function redeAuxInput(slug: string): number | null {
+  for (const part of (process.env.WAVESHARE_REDE_AUX ?? "").split(",")) {
+    const [s, n] = part.split("=").map((x) => x.trim());
+    const di = Number(n);
+    if (s === slug && Number.isInteger(di) && di >= 1 && di <= 8) return di;
+  }
+  return null;
+}
+
 /** Retrato em memória da leitura mais recente de um relé (o que a tela consome). */
 export interface RelayLive {
   slug: string;
@@ -58,6 +73,8 @@ export interface RelayLive {
   ok: boolean;
   err: string | null;
   relays: boolean[];
+  /** Entradas digitais DI1..DI8 (contato seco fechado = true). */
+  inputs: boolean[];
   pumpRelayClosed: boolean;
   contactorConfirmed: boolean | null;
   inputModes: number[];
@@ -92,7 +109,7 @@ function toLive(r: RelayRunner, snap: RelaySnapshot): RelayLive {
   return {
     slug: r.slug, siteId: r.siteId, host: r.host,
     readAt: snap.readAt, ok: snap.ok, err: snap.err,
-    relays: snap.relays, pumpRelayClosed: snap.pumpRelayClosed,
+    relays: snap.relays, inputs: snap.inputs, pumpRelayClosed: snap.pumpRelayClosed,
     contactorConfirmed: snap.contactorConfirmed, inputModes: snap.inputModes,
     protocolVersion: snap.protocolVersion,
   };

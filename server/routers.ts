@@ -9,7 +9,7 @@ import { usersRouter, invitationsRouter, sitesRouter, whatsappRouter, systemAdmi
 import { encerrar as encerrarNaCentral } from "./central";
 import { triggerSitePoll } from "./poll-scheduler";
 import { getLiveSnapshot } from "./smartlogger-live";
-import { getRelayLive, hasWaveshareController } from "./waveshare-live";
+import { getRelayLive, hasWaveshareController, redeAuxInput } from "./waveshare-live";
 import {
   getDb,
   getAllSites,
@@ -748,12 +748,17 @@ export const appRouter = router({
       .query(({ input }) => {
         const snap = getRelayLive(input.slug);
         if (!snap) return null;
+        // Contator da rede aérea: só quando a entrada dele está declarada em WAVESHARE_REDE_AUX.
+        const di = redeAuxInput(input.slug);
+        const rede = di == null ? null : { input: di, closed: snap.ok ? (snap.inputs[di - 1] ?? null) : null };
         return {
           ok: snap.ok, err: snap.err,
           readAt: snap.readAt, ageMs: Date.now() - snap.readAt.getTime(),
           pumpRelayClosed: snap.pumpRelayClosed,
           contactorConfirmed: snap.contactorConfirmed,
           relays: snap.relays,
+          inputs: snap.inputs,
+          rede,
           protocolVersion: snap.protocolVersion,
         };
       }),
