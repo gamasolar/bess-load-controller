@@ -42,6 +42,12 @@ const HEALTH: Record<string, string> = { OFF_OK: "parada", RUNNING_OK: "consumo 
 const FLOW_MIN_KW = 0.3;
 /** Capacidade medida em campo por unidade LUNA2000-215: ~175 kWh CA / 100 pontos de SOC. */
 const KWH_PER_PCT_UNIT = 1.75;
+/**
+ * Bomba "ligada" pelo consumo medido, não pelo relé: na Barragem o relé ainda não está no contator
+ * (instalação 08/12/2026) e em 05/12 ficou fechado o dia inteiro com a bomba parada. Consumo de base
+ * das plantas ~4–6 kW; uma bomba de 30 CV soma ~22 kW.
+ */
+const PUMP_MIN_KW = 15;
 
 const nn = (v: number | null | undefined): number | null => (v == null || !Number.isFinite(v) ? null : v);
 function num(v: number | null | undefined, digits = 1): string {
@@ -162,13 +168,14 @@ export default function Sinotico() {
   const automationOnline = hasWave ? waveOk : sonoffOnline;
   const canCommand = isAdmin && !hasWave && sonoffOnline;
   const mode = s.config.controlMode;
-  const pumpOn = hasWave && waveOk ? !!liveWave!.pumpRelayClosed : s.derived.pumpState === "ON" || (!hasAutomation && (load ?? 0) > 2);
+  const pumpOn = (load ?? 0) >= PUMP_MIN_KW;
+  const relay = !hasWave ? null : !waveOk ? "sem leitura" : liveWave!.pumpRelayClosed ? "fechado" : "aberto";
   const pumpCount = s.site.pumpCount ?? 1;
   const pumpsName = pumpCount > 1 ? "Bombas" : "Bomba";
   const pumpWord = pumpOn ? (pumpCount > 1 ? "ligadas" : "ligada") : pumpCount > 1 ? "paradas" : "parada";
   const pumpSpec = `${pumpCount > 1 ? `${pumpCount} × ` : ""}${s.site.pumpPowerCv ?? 30} CV`;
   const cooldownMin = Math.ceil((s.derived.cooldownRemainingMs ?? 0) / 60_000);
-  const contactor = hasWave ? (liveWave!.contactorConfirmed == null ? "sem retorno" : liveWave!.contactorConfirmed ? "confirmado" : "aberto") : pumpOn ? "fechado" : "aberto";
+  const contactor = hasWave ? (liveWave!.contactorConfirmed == null ? "sem retorno" : liveWave!.contactorConfirmed ? "confirmado" : "aberto") : hasAutomation ? (pumpOn ? "fechado" : "aberto") : "em campo";
   // Autonomia até o corte (desliga), com a capacidade MEDIDA em campo: 1,75 kWh por ponto de SOC por unidade
   // (mesma conta do cartão "Dados da bateria" da tela da planta). O "descarregável" do BMS conta até 0% e
   // com a capacidade de placa, por isso não é usado aqui.
@@ -346,6 +353,7 @@ export default function Sinotico() {
             {hasAutomation && !automationOnline && <p className="sn-note" data-tone="warn">Automação sem comunicação: um comando enviado agora não chega à bomba.</p>}
             <dl className="sn-facts">
               <Fact k="Ligada hoje" v={duration(s.state.pumpOnSecondsToday)} />
+              {relay && <Fact k="Relé" v={relay} />}
               <Fact k="Contator" v={contactor} />
               <Fact k="Conferência" v={HEALTH[s.derived.loadHealth] ?? "sem conferência"} />
             </dl>
