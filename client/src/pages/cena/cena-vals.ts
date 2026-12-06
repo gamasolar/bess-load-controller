@@ -50,7 +50,7 @@ export interface PlantData {
   invs: InvData[];
   series: Array<{ pv: number | null; load: number | null }>;
   /** Bombas (Barragem) ou bomba do café (Piscinão). */
-  bomba: { name: string; many: boolean; n: number; cv: string; sys: boolean; on: boolean; kw: number | null; relay: string | null; todaySec: number | null };
+  bomba: { name: string; many: boolean; n: number; cv: string; sys: boolean; on: boolean; kw: number | null; relay: string | null; todaySec: number | null; /** Retorno do contator K1 (DI1), quando cabeado. */ contactor?: "fechado" | "aberto" | "sem leitura" | null };
   rede: { name: string; desc: string; measured: boolean; on: boolean | null; kw: number | null; k: string; note: string; /** Retorno do contator da rede (entrada do relé), quando cabeado. */ contactor?: "fechado" | "aberto" | "sem leitura" | null };
   loggerOk: boolean;
   warnAt: Sel | null;
@@ -121,9 +121,13 @@ export function buildCena(d: PlantData, plants: PlantChip[], ui: UiState, set: (
   const mkLn = (on: boolean, k: number | null, rev = false) => ({ o: (on ? 1 : 0.24) * veil, on: on ? veil : 0, dur: spd(k), dir: rev ? "reverse" : "normal" });
   const sunny = (pv ?? 0) > 1;
   const ln = { sol: mkLn(sunny, pv), inv: mkLn(sunny, pv), bat: mkLn(chg || dis, bat == null ? 0 : Math.abs(bat), dis), bomba: mkLn(pOn, pk), rede: mkLn(rOn, rk), dados: { o: (d.loggerOk ? 0.8 : 0.25) * veil } };
+  // Relé fechado e contator aberto: o comando saiu e o contator não fechou.
+  const k1Div = B.relay === "fechado" && B.contactor === "aberto";
+  // Piscinão: a CH1 aciona o próprio contator da rede.
+  const rDiv = !B.sys && B.relay === "fechado" && R.contactor === "aberto";
   const relayInk = (st: string | null, on: boolean) => (st == null ? offc : st === "sem leitura" ? warnc : on ? okc : offc);
-  const kRede = { text: R.k, ink: R.on == null ? offc : rOn ? okc : offc, pick: pick("rede") };
-  const kA = B.sys ? { text: "K1", ink: relayInk(B.relay, B.relay === "fechado"), pick: pick("bomba") } : kRede, kB = kRede;
+  const kRede = { text: R.k, ink: rDiv ? warnc : R.on == null ? offc : rOn ? okc : offc, pick: pick("rede") };
+  const kA = B.sys ? { text: "K1", ink: k1Div ? warnc : relayInk(B.relay, B.relay === "fechado"), pick: pick("bomba") } : kRede, kB = kRede;
   const cnt = { text: B.n + "×", ink: pOn ? load1 : "var(--mut)" };
   const spot = d.warnAt ? SPOT[s][d.warnAt] : undefined;
   const veilBg = lay === "ala" && spot ? "radial-gradient(ellipse 96px 88px at " + spot + ", transparent 48%, rgba(12,10,15,.66) 100%)" : "none";
@@ -158,12 +162,12 @@ export function buildCena(d: PlantData, plants: PlantChip[], ui: UiState, set: (
   };
   const chans = B.sys
     ? [
-        { name: "K1, bombas", state: B.relay == null ? "sem leitura do relé" : B.relay === "sem leitura" ? "relé sem resposta" : "relé " + B.relay + ", contator sem retorno", ink: relayInk(B.relay, B.relay === "fechado") },
+        { name: "K1, bombas", state: B.relay == null ? "sem leitura do relé" : B.relay === "sem leitura" ? "relé sem resposta" : k1Div ? "relé fechado, contator não fechou" : "relé " + B.relay + ", contator " + (B.contactor === "fechado" || B.contactor === "aberto" ? B.contactor : "sem retorno"), ink: k1Div ? warnc : B.contactor === "fechado" ? okc : relayInk(B.relay, B.relay === "fechado") },
         { name: R.k + ", " + R.name.toLowerCase(), state: R.contactor === "fechado" || R.contactor === "aberto" ? "contator " + R.contactor + ", pelo retorno" : R.contactor === "sem leitura" ? "retorno sem leitura" : "sem leitura", ink: R.contactor === "fechado" ? okc : "var(--mut)" },
       ]
     : [
         // No Piscinão o relé (CH1) aciona o contator da rede aérea.
-        { name: R.k + ", " + R.name.toLowerCase(), state: R.contactor === "fechado" || R.contactor === "aberto" ? "relé " + (B.relay ?? "—") + ", contator " + R.contactor : B.relay == null ? "sem leitura do relé" : B.relay === "sem leitura" ? "relé sem resposta" : "relé " + B.relay + ", contator sem retorno", ink: R.contactor === "fechado" ? okc : relayInk(B.relay, B.relay === "fechado") },
+        { name: R.k + ", " + R.name.toLowerCase(), state: rDiv ? "relé fechado, contator não fechou" : R.contactor === "fechado" || R.contactor === "aberto" ? "relé " + (B.relay ?? "—") + ", contator " + R.contactor : B.relay == null ? "sem leitura do relé" : B.relay === "sem leitura" ? "relé sem resposta" : "relé " + B.relay + ", contator sem retorno", ink: rDiv ? warnc : R.contactor === "fechado" ? okc : relayInk(B.relay, B.relay === "fechado") },
         { name: B.name, state: "fora do sistema, só em campo", ink: "var(--mut)" },
       ];
   const live = d.fresh ? "ao vivo" : d.readAt ? "leitura de " + d.readAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "sem leitura";
@@ -198,7 +202,7 @@ export function buildCena(d: PlantData, plants: PlantChip[], ui: UiState, set: (
     whoText: !B.sys ? "Só em campo, pelos operadores. O sistema não comanda." : d.mode === "AUTO" ? "Automático: desliga em " + d.floor + "%, religa em " + d.religa + "%, das " + d.win + "." : "Modo manual: o sistema não liga nem desliga sozinho.",
     pumpRange: B.sys, pOffX: d.floor + "%", pOnX: d.religa + "%",
     pumpRangeText: d.soc == null ? "Sem leitura da carga." : "Carga em " + socTxt + "%, faltam " + Math.max(0, Math.round(d.soc - d.floor)) + " pontos para desligar.",
-    pumpToday: duration(B.todaySec), today: duration(B.todaySec), pumpAmp: SEM, pumpKName: B.sys ? "Relé K1" : "Comando", pumpK: B.sys ? B.relay ?? "sem leitura" : "em campo", pumpKwh: SEM,
+    pumpToday: duration(B.todaySec), today: duration(B.todaySec), pumpAmp: SEM, pumpKName: B.sys ? "Relé K1" : "Comando", pumpK: B.sys ? (B.relay ?? "sem leitura") + (B.contactor === "fechado" || B.contactor === "aberto" ? ", contator " + B.contactor : "") : "em campo", pumpKwh: SEM,
     redeInk: rOn ? load2 : "var(--mut)", redeTitle: R.on == null ? R.name : rOn ? "Rede ligada" : "Rede desligada", redeSub: R.measured ? R.desc + (rOn ? ", " + kw(rk) : "") : R.desc + ", " + SEM,
     redeModeShow: false, isAuto: d.mode === "AUTO", isManual: d.mode !== "AUTO", autoBg: "transparent", autoInk: "var(--mut)", manBg: "transparent", manInk: "var(--mut)", setAuto: () => {}, setManual: () => {},
     ro: true, showCmd: false, showAsk: false, showAutoBox: false, btnOff: true, ask: () => {}, confirm: () => {}, cancel: () => {},

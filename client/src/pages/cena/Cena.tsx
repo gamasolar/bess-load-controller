@@ -144,6 +144,8 @@ export default function Cena() {
     }
     const peaks = series.map((p) => p.pv).filter((x): x is number => x != null);
     const relay = !wave ? null : !wave.ok || wave.ageMs > 30_000 ? "sem leitura" : wave.pumpRelayClosed ? "fechado" : "aberto";
+    // Retorno do K1 (DI1): o servidor só manda true/false quando a entrada está declarada como cabeada.
+    const k1 = !wave || wave.contactorConfirmed == null ? null : !wave.ok || wave.ageMs > 30_000 ? "sem leitura" as const : wave.contactorConfirmed ? "fechado" as const : "aberto" as const;
     const pumpCount = status.site.pumpCount ?? 1;
     const pumpOn = cfg.bomba.sys && (load ?? 0) >= PUMP_MIN_KW;
     // Contator da rede pelo retorno no relé (quando a entrada está cabeada e declarada no servidor).
@@ -168,7 +170,7 @@ export default function Cena() {
       bomba: {
         name: cfg.bomba.name, many: cfg.bomba.sys && plural, n: cfg.bomba.sys ? pumpCount : 1,
         cv: cfg.bomba.sys ? `${plural ? pumpCount + " × " : ""}${status.site.pumpPowerCv ?? 30} CV` : "100 CV",
-        sys: cfg.bomba.sys, on: pumpOn, kw: pumpOn ? load : null, relay, todaySec: cfg.bomba.sys ? status.state.pumpOnSecondsToday ?? null : null,
+        sys: cfg.bomba.sys, on: pumpOn, kw: pumpOn ? load : null, relay, contactor: k1, todaySec: cfg.bomba.sys ? status.state.pumpOnSecondsToday ?? null : null,
       },
       rede: { name: cfg.rede.name, desc: cfg.rede.desc, measured: cfg.rede.measured, on: redeOn, kw: redeOn && cfg.rede.measured ? load : null, k: cfg.rede.k, note: cfg.rede.note, contactor: redeK },
       loggerOk: fresh,
