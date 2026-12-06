@@ -9,7 +9,6 @@ import AcceptInvitation from "@/pages/AcceptInvitation";
 import Tablet from "@/pages/Tablet";
 import Plant from "@/pages/Plant";
 import Scada from "@/pages/Scada";
-import Sinotico from "@/pages/Sinotico";
 import Cameras from "@/pages/Cameras";
 import CameraView from "@/pages/CameraView";
 
@@ -29,16 +28,6 @@ export default function App() {
     return (
       <ThemeProvider defaultTheme="dark">
         <AcceptInvitation />
-        <Toaster />
-      </ThemeProvider>
-    );
-  }
-
-  // Sinótico 3D (novo front, em rota própria), fora do layout com menu.
-  if (/^\/planta\/[^/]+\/sinotico\/?$/.test(location)) {
-    return (
-      <ThemeProvider defaultTheme="dark">
-        <Sinotico />
         <Toaster />
       </ThemeProvider>
     );
