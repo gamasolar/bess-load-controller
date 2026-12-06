@@ -146,7 +146,10 @@ export default function Cena() {
     const relay = !wave ? null : !wave.ok || wave.ageMs > 30_000 ? "sem leitura" : wave.pumpRelayClosed ? "fechado" : "aberto";
     const pumpCount = status.site.pumpCount ?? 1;
     const pumpOn = cfg.bomba.sys && (load ?? 0) >= PUMP_MIN_KW;
-    const redeOn = cfg.rede.measured ? (load ?? 0) >= REDE_MIN_KW : null;
+    // Contator da rede pelo retorno no relé (quando a entrada está cabeada e declarada no servidor).
+    const wr = (wave as { rede?: { closed: boolean | null } | null } | null | undefined)?.rede;
+    const redeK = !wr ? null : !wave!.ok || wave!.ageMs > 30_000 || wr.closed == null ? "sem leitura" as const : wr.closed ? "fechado" as const : "aberto" as const;
+    const redeOn = redeK === "fechado" ? true : redeK === "aberto" ? false : cfg.rede.measured ? (load ?? 0) >= REDE_MIN_KW : null;
     const first = alarms[0];
     const warnRaw = first ? alarmTarget(String(first.type ?? ""), String(first.description ?? "")) : null;
     const warnAt: Sel | null = warnRaw === "bomba" && slug === "piscinao" ? "rede" : warnRaw;
@@ -167,7 +170,7 @@ export default function Cena() {
         cv: cfg.bomba.sys ? `${plural ? pumpCount + " × " : ""}${status.site.pumpPowerCv ?? 30} CV` : "100 CV",
         sys: cfg.bomba.sys, on: pumpOn, kw: pumpOn ? load : null, relay, todaySec: cfg.bomba.sys ? status.state.pumpOnSecondsToday ?? null : null,
       },
-      rede: { name: cfg.rede.name, desc: cfg.rede.desc, measured: cfg.rede.measured, on: redeOn, kw: redeOn ? load : null, k: cfg.rede.k, note: cfg.rede.note },
+      rede: { name: cfg.rede.name, desc: cfg.rede.desc, measured: cfg.rede.measured, on: redeOn, kw: redeOn && cfg.rede.measured ? load : null, k: cfg.rede.k, note: cfg.rede.note, contactor: redeK },
       loggerOk: fresh,
       warnAt, warnTag: desc.length > 30 ? desc.slice(0, 29) + "…" : desc, alarmCount: alarms.length,
       log: actions.map((a) => ({

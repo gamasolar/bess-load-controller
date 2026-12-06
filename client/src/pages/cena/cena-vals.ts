@@ -51,7 +51,7 @@ export interface PlantData {
   series: Array<{ pv: number | null; load: number | null }>;
   /** Bombas (Barragem) ou bomba do café (Piscinão). */
   bomba: { name: string; many: boolean; n: number; cv: string; sys: boolean; on: boolean; kw: number | null; relay: string | null; todaySec: number | null };
-  rede: { name: string; desc: string; measured: boolean; on: boolean | null; kw: number | null; k: string; note: string };
+  rede: { name: string; desc: string; measured: boolean; on: boolean | null; kw: number | null; k: string; note: string; /** Retorno do contator da rede (entrada do relé), quando cabeado. */ contactor?: "fechado" | "aberto" | "sem leitura" | null };
   loggerOk: boolean;
   warnAt: Sel | null;
   warnTag: string;
@@ -105,7 +105,7 @@ export function buildCena(d: PlantData, plants: PlantChip[], ui: UiState, set: (
   const acs = d.invs.map((v) => v.acA).filter((v): v is number => v != null);
   const acA = acs.length ? acs.reduce((a, b) => a + b, 0) : null;
   const TXT: Record<Exclude<Layer, "ala">, Record<string, [string, string, string]>> = {
-    pot: { sol: ["Solar", kw(pv), ""], inv: ["Inversores, kW", invKw, ""], bat: [batName, d.soc == null ? "—" : Math.round(d.soc) + "%", bat == null ? "" : sign + f(Math.abs(bat)) + " kW"], ctrl: ["QGBT", d.loggerOk ? "automação online" : "sem leitura direta", ""], bomba: [B.name, pOn ? kw(pk) : pStop, ""], rede: [R.name, R.measured ? (rOn ? kw(rk) : "desligada") : SEM, ""] },
+    pot: { sol: ["Solar", kw(pv), ""], inv: ["Inversores, kW", invKw, ""], bat: [batName, d.soc == null ? "—" : Math.round(d.soc) + "%", bat == null ? "" : sign + f(Math.abs(bat)) + " kW"], ctrl: ["QGBT", d.loggerOk ? "automação online" : "sem leitura direta", ""], bomba: [B.name, pOn ? kw(pk) : pStop, ""], rede: [R.name, R.measured ? (rOn ? kw(rk) : "desligada") : R.on != null ? rState : SEM, ""] },
     ele: { sol: ["Solar, lado CC", vdc == null ? "— V" : vdc + " V", idc == null ? "" : f(idc, 0) + " A"], inv: ["Inversores, lado CA", d.busV == null ? "— V" : f(d.busV, 0) + " V", acA == null ? "" : f(acA, 0) + " A"], bat: [batName, bat == null ? "—" : sign + f(Math.abs(bat)) + " kW", ""], ctrl: ["QGBT", busV, busHz], bomba: [B.name, SEM, ""], rede: [R.name, SEM, ""] },
     est: { sol: ["Solar", (pv ?? 0) > 1 ? "gerando" : "sem sol", ""], inv: ["Inversores", d.invs.filter((v) => (v.kw ?? 0) > 0).length + " de " + d.invs.length + " gerando", ""], bat: [batName, chg ? "carregando" : dis ? "descarregando" : "em repouso", ""], ctrl: ["QGBT", d.loggerOk ? "automação online" : "sem leitura direta", ""], bomba: [B.name, pOn ? pRun : pStop, B.sys ? "pelo consumo" : "fora do sistema"], rede: [R.name, rState, ""] },
   };
@@ -159,10 +159,11 @@ export function buildCena(d: PlantData, plants: PlantChip[], ui: UiState, set: (
   const chans = B.sys
     ? [
         { name: "K1, bombas", state: B.relay == null ? "sem leitura do relé" : B.relay === "sem leitura" ? "relé sem resposta" : "relé " + B.relay + ", contator sem retorno", ink: relayInk(B.relay, B.relay === "fechado") },
-        { name: R.k + ", " + R.name.toLowerCase(), state: "sem leitura", ink: "var(--mut)" },
+        { name: R.k + ", " + R.name.toLowerCase(), state: R.contactor === "fechado" || R.contactor === "aberto" ? "contator " + R.contactor + ", pelo retorno" : R.contactor === "sem leitura" ? "retorno sem leitura" : "sem leitura", ink: R.contactor === "fechado" ? okc : "var(--mut)" },
       ]
     : [
-        { name: R.k + ", " + R.name.toLowerCase(), state: "sem leitura do relé", ink: "var(--mut)" },
+        // No Piscinão o relé (CH1) aciona o contator da rede aérea.
+        { name: R.k + ", " + R.name.toLowerCase(), state: R.contactor === "fechado" || R.contactor === "aberto" ? "relé " + (B.relay ?? "—") + ", contator " + R.contactor : B.relay == null ? "sem leitura do relé" : B.relay === "sem leitura" ? "relé sem resposta" : "relé " + B.relay + ", contator sem retorno", ink: R.contactor === "fechado" ? okc : relayInk(B.relay, B.relay === "fechado") },
         { name: B.name, state: "fora do sistema, só em campo", ink: "var(--mut)" },
       ];
   const live = d.fresh ? "ao vivo" : d.readAt ? "leitura de " + d.readAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "sem leitura";
@@ -202,7 +203,7 @@ export function buildCena(d: PlantData, plants: PlantChip[], ui: UiState, set: (
     redeModeShow: false, isAuto: d.mode === "AUTO", isManual: d.mode !== "AUTO", autoBg: "transparent", autoInk: "var(--mut)", manBg: "transparent", manInk: "var(--mut)", setAuto: () => {}, setManual: () => {},
     ro: true, showCmd: false, showAsk: false, showAutoBox: false, btnOff: true, ask: () => {}, confirm: () => {}, cancel: () => {},
     btnLabel: "", btnBg: "var(--well)", btnInk: "var(--ink)", btnLine: "transparent", askLabel: "", askBg: brand, askInk: "var(--onbrand)", redeAutoText: "",
-    redeNote: R.note, redeToday: "—", redeAmp: SEM, redeK: R.k, redeKState: "sem leitura",
+    redeNote: R.note, redeToday: "—", redeAmp: SEM, redeK: R.k, redeKState: R.contactor ? "contator " + R.contactor : "sem leitura",
     ctrlSub: "Barra em " + busV + ", " + busHz,
     chans: chans.concat([{ name: "Logger", state: d.loggerOk ? "leitura direta a cada 10 s" : "sem leitura direta, usando a nuvem", ink: d.loggerOk ? okc : warnc }]),
     log: d.log.slice(0, full ? 2 : 1),
