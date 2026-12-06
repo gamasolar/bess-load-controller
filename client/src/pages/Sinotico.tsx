@@ -40,6 +40,8 @@ const SRC_LABEL: Record<string, string> = { AUTO: "automático", MANUAL: "manual
 const ACT_LABEL: Record<string, string> = { TURN_ON: "Ligou a bomba", TURN_OFF: "Desligou a bomba", MODE_CHANGE: "Mudou o modo", CONFIG_CHANGE: "Mudou a configuração", ALERT: "Alerta" };
 const HEALTH: Record<string, string> = { OFF_OK: "parada", RUNNING_OK: "consumo ok", VERIFYING: "conferindo", FAILED: "sem consumo", RESIDUAL: "consumo residual", UNKNOWN: "—" };
 const FLOW_MIN_KW = 0.3;
+/** Capacidade medida em campo por unidade LUNA2000-215: ~175 kWh CA / 100 pontos de SOC. */
+const KWH_PER_PCT_UNIT = 1.75;
 
 const nn = (v: number | null | undefined): number | null => (v == null || !Number.isFinite(v) ? null : v);
 function num(v: number | null | undefined, digits = 1): string {
@@ -167,9 +169,17 @@ export default function Sinotico() {
   const pumpSpec = `${pumpCount > 1 ? `${pumpCount} × ` : ""}${s.site.pumpPowerCv ?? 30} CV`;
   const cooldownMin = Math.ceil((s.derived.cooldownRemainingMs ?? 0) / 60_000);
   const contactor = hasWave ? (liveWave!.contactorConfirmed == null ? "sem retorno" : liveWave!.contactorConfirmed ? "confirmado" : "aberto") : pumpOn ? "fechado" : "aberto";
-  const reach = (load ?? 0) > 2 && soc != null
-    ? (slLive && nn(liveSL!.dischargeableKwh) != null ? nn(liveSL!.dischargeableKwh)! : Math.max(0, soc - s.config.socMinDesliga) * 1.75 * Math.max(1, batteries.length)) / (load as number)
+  // Autonomia até o corte (desliga), com a capacidade MEDIDA em campo: 1,75 kWh por ponto de SOC por unidade
+  // (mesma conta do cartão "Dados da bateria" da tela da planta). O "descarregável" do BMS conta até 0% e
+  // com a capacidade de placa, por isso não é usado aqui.
+  const reach = (load ?? 0) > 0.3 && soc != null
+    ? (Math.max(0, soc - s.config.socMinDesliga) * KWH_PER_PCT_UNIT * Math.max(1, batteries.length)) / (load as number)
     : null;
+  // A nuvem não entrega temperatura do ESS (chaves reais: battery_soc, battery_soh, ch_discharge_power,
+  // charge_cap, discharge_cap, run_state). charge_cap/discharge_cap são do dia: zeram à meia-noite.
+  const sumBat = (key: string) => batteries.length ? batteries.reduce((a, d) => a + (point(d, key) ?? 0), 0) : null;
+  const chargedToday = sumBat("charge_cap"), dischargedToday = sumBat("discharge_cap");
+  const sohs = batteries.map((b) => point(b, "battery_soh")).filter((v): v is number => v != null);
   const reachText = reach == null ? "—" : reach > 24 ? "> 24 h" : `${Math.floor(reach)} h ${String(Math.round((reach % 1) * 60)).padStart(2, "0")}`;
 
   const rede = REDE[slug] ?? null;
@@ -185,7 +195,7 @@ export default function Sinotico() {
   const sign = (battery ?? 0) >= 0 ? "+" : "−";
   const text: Record<Layer, Record<"sol" | "bat" | "bomba" | "rede", [string, string?]>> = {
     pot: { sol: [`${num(pv)} kW`], bat: [`${soc == null ? "—" : Math.round(soc)}%`, battery == null ? undefined : `${sign}${num(Math.abs(battery))} kW`], bomba: [pumpOn ? `${num(load)} kW` : pumpWord], rede: ["em breve"] },
-    ele: { sol: [inverters.length ? `${num(inverters.reduce((a, d) => a + (point(d, "a_i") ?? 0), 0), 0)} A` : "—", "na saída CA"], bat: [batteries[0] && point(batteries[0], "battery_temperature") != null ? `${num(point(batteries[0], "battery_temperature"), 0)} °C` : "—"], bomba: [pumpOn ? `${num(load)} kW` : pumpWord], rede: ["em breve"] },
+    ele: { sol: [inverters.length ? `${num(inverters.reduce((a, d) => a + (point(d, "a_i") ?? 0), 0), 0)} A` : "—", "fase A, saída CA"], bat: [battery == null ? "—" : `${sign}${num(Math.abs(battery))} kW`, "na barra CA"], bomba: [pumpOn ? `${num(load)} kW` : pumpWord], rede: ["em breve"] },
     est: { sol: [sunny ? "gerando" : "sem sol"], bat: [charging ? "carregando" : discharging ? "descarregando" : "em repouso"], bomba: [pumpWord, !hasAutomation ? "em campo" : mode === "AUTO" ? "automático" : "manual"], rede: ["em breve"] },
     ala: { sol: ["normal"], bat: [warnAt.has("bat") ? "com aviso" : "normal"], bomba: [warnAt.has("bomba") ? "com aviso" : "normal"], rede: ["em breve"] },
   };
@@ -354,8 +364,8 @@ export default function Sinotico() {
             <p className="sn-note">Forma a rede e comanda os inversores pelo logger. A bomba desliga em {s.config.socMinDesliga}% e religa em {s.config.socMinReliga}%.{socs.length > 1 ? ` Unidades em ${socs.map((v) => `${Math.round(v)}%`).join(" e ")}.` : ""}</p>
             <dl className="sn-facts">
               <Fact k="Autonomia" v={reach == null ? "—" : `≈ ${reachText}`} />
-              <Fact k="Temperatura" v={batteries[0] && point(batteries[0], "battery_temperature") != null ? `${num(point(batteries[0], "battery_temperature"), 0)} °C` : "—"} />
-              <Fact k="Saúde" v={batteries[0] && point(batteries[0], "battery_soh") != null ? `${num(point(batteries[0], "battery_soh"), 0)}%` : slLive && nn(liveSL!.soh) != null ? `${num(liveSL!.soh, 0)}%` : "—"} />
+              <Fact k="Hoje" v={chargedToday == null ? "—" : `+${num(chargedToday, 0)} / −${num(dischargedToday, 0)} kWh`} />
+              <Fact k="Saúde" v={sohs.length ? sohs.map((v) => `${num(v, 0)}%`).join(" e ") : slLive && nn(liveSL!.soh) != null ? `${num(liveSL!.soh, 0)}%` : "—"} />
             </dl>
           </>
         )}
