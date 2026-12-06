@@ -36,6 +36,15 @@ type Sel = Grupo;
 const LAYERS: Array<[Layer, string]> = [["pot", "Potência"], ["ele", "Elétrica"], ["est", "Estado"], ["ala", "Alarmes"]];
 /** Segunda carga por planta. Fixo no front até o back conhecer a carga (ver a proposta). */
 const REDE: Record<string, { pocos: number }> = { barragem: { pocos: 2 }, piscinao: { pocos: 3 } };
+/**
+ * A que carga da cena corresponde o consumo medido da planta (o back só conhece uma carga por site).
+ * Piscinão: a bomba de 100 CV não parte sem VFD e é só manual; o que roda e o que a automação da planta
+ * comanda é o contator da rede aérea (3 poços). Lá, o consumo medido vai para a rede aérea e a bomba
+ * aparece como manual, em campo. Barragem: o consumo é das bombas.
+ */
+const CARGA: Record<string, "bomba" | "rede"> = { barragem: "bomba", piscinao: "rede" };
+/** Rede aérea "ligada": consumo acima do de base (~4 kW à noite no Piscinão). */
+const REDE_MIN_KW = 8;
 const SRC_LABEL: Record<string, string> = { AUTO: "automático", MANUAL: "manual", BLACKOUT: "proteção", SYSTEM: "sistema" };
 const ACT_LABEL: Record<string, string> = { TURN_ON: "Ligou a bomba", TURN_OFF: "Desligou a bomba", MODE_CHANGE: "Mudou o modo", CONFIG_CHANGE: "Mudou a configuração", ALERT: "Alerta" };
 const HEALTH: Record<string, string> = { OFF_OK: "parada", RUNNING_OK: "consumo ok", VERIFYING: "conferindo", FAILED: "sem consumo", RESIDUAL: "consumo residual", UNKNOWN: "—" };
@@ -126,10 +135,11 @@ export default function Sinotico() {
   const cams = trpc.camera.list.useQuery(undefined, { refetchInterval: 60_000 }).data ?? [];
 
   const [layer, setLayer] = useState<Layer>("pot");
-  const [sel, setSel] = useState<Sel>("bomba");
+  const [sel, setSel] = useState<Sel>(CARGA[slug] === "rede" ? "rede" : "bomba");
   const [ask, setAsk] = useState<null | "on" | "off">(null);
   const askTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => { setAsk(null); }, [slug, sel]);
+  useEffect(() => { setSel(CARGA[slug] === "rede" ? "rede" : "bomba"); }, [slug]);
   useEffect(() => () => { if (askTimer.current) clearTimeout(askTimer.current); }, []);
 
   const invalidate = () => { utils.bess.getSiteStatus.invalidate({ slug }); utils.bess.getActions.invalidate({ slug }); };
@@ -168,11 +178,14 @@ export default function Sinotico() {
   const automationOnline = hasWave ? waveOk : sonoffOnline;
   const canCommand = isAdmin && !hasWave && sonoffOnline;
   const mode = s.config.controlMode;
-  const pumpOn = (load ?? 0) >= PUMP_MIN_KW;
+  const loadIsRede = CARGA[slug] === "rede";
+  const pumpOn = !loadIsRede && (load ?? 0) >= PUMP_MIN_KW;
+  const redeOn = loadIsRede && (load ?? 0) >= REDE_MIN_KW;
+  const redeWord = redeOn ? "ligada" : "parada";
   const relay = !hasWave ? null : !waveOk ? "sem leitura" : liveWave!.pumpRelayClosed ? "fechado" : "aberto";
   const pumpCount = s.site.pumpCount ?? 1;
   const pumpsName = pumpCount > 1 ? "Bombas" : "Bomba";
-  const pumpWord = pumpOn ? (pumpCount > 1 ? "ligadas" : "ligada") : pumpCount > 1 ? "paradas" : "parada";
+  const pumpWord = loadIsRede ? "manual" : pumpOn ? (pumpCount > 1 ? "ligadas" : "ligada") : pumpCount > 1 ? "paradas" : "parada";
   const pumpSpec = `${pumpCount > 1 ? `${pumpCount} × ` : ""}${s.site.pumpPowerCv ?? 30} CV`;
   const cooldownMin = Math.ceil((s.derived.cooldownRemainingMs ?? 0) / 60_000);
   const contactor = hasWave ? (liveWave!.contactorConfirmed == null ? "sem retorno" : liveWave!.contactorConfirmed ? "confirmado" : "aberto") : hasAutomation ? (pumpOn ? "fechado" : "aberto") : "em campo";
@@ -191,20 +204,26 @@ export default function Sinotico() {
 
   const rede = REDE[slug] ?? null;
   const cam = (cams as Array<{ slug: string; cameras: Array<{ id: number; name: string }> }>).find((x) => x.slug === slug)?.cameras[0] ?? null;
-  const warnAt = new Set<Sel>(alarms.map((a) => alarmTarget(String(a.type ?? ""), String(a.description ?? ""))));
+  const warnAt = new Set<Sel>(alarms.map((a) => {
+    const g = alarmTarget(String(a.type ?? ""), String(a.description ?? ""));
+    return g === "bomba" && loadIsRede ? "rede" : g;
+  }));
   const socs = batteries.map((b) => point(b, "battery_soc")).filter((v): v is number => v != null);
 
   // ── Cores e textos por camada ───────────────────────────────────────────
   const ok = "var(--sn-bat)", off = "rgba(171,163,177,.7)", warn = "var(--sn-warn)";
   const role: Record<Sel, string> = { sol: "var(--sn-sun)", inv: "var(--sn-sun)", bat: ok, bomba: "var(--sn-load)", rede: "var(--sn-load2)", ctrl: "var(--sn-mut)" };
-  const state: Record<Sel, string> = { sol: sunny ? ok : off, inv: ok, bat: ok, bomba: pumpOn ? ok : off, rede: off, ctrl: !hasAutomation ? off : automationOnline ? ok : warn };
+  const state: Record<Sel, string> = { sol: sunny ? ok : off, inv: ok, bat: ok, bomba: pumpOn ? ok : off, rede: redeOn ? ok : off, ctrl: !hasAutomation ? off : automationOnline ? ok : warn };
   const tone = (g: Sel) => (layer === "ala" ? (warnAt.has(g) ? warn : "rgba(171,163,177,.35)") : layer === "est" ? state[g] : role[g]);
   const sign = (battery ?? 0) >= 0 ? "+" : "−";
+  const pocos = rede ? `${rede.pocos} poços` : undefined;
+  const redePot: [string, string?] = loadIsRede ? [redeOn ? `${num(load)} kW` : "parada", pocos] : ["em breve"];
+  const bombaPot: [string, string?] = loadIsRede ? ["manual", "em campo"] : [pumpOn ? `${num(load)} kW` : pumpWord];
   const text: Record<Layer, Record<"sol" | "bat" | "bomba" | "rede", [string, string?]>> = {
-    pot: { sol: [`${num(pv)} kW`], bat: [`${soc == null ? "—" : Math.round(soc)}%`, battery == null ? undefined : `${sign}${num(Math.abs(battery))} kW`], bomba: [pumpOn ? `${num(load)} kW` : pumpWord], rede: ["em breve"] },
-    ele: { sol: [inverters.length ? `${num(inverters.reduce((a, d) => a + (point(d, "a_i") ?? 0), 0), 0)} A` : "—", "fase A, saída CA"], bat: [battery == null ? "—" : `${sign}${num(Math.abs(battery))} kW`, "na barra CA"], bomba: [pumpOn ? `${num(load)} kW` : pumpWord], rede: ["em breve"] },
-    est: { sol: [sunny ? "gerando" : "sem sol"], bat: [charging ? "carregando" : discharging ? "descarregando" : "em repouso"], bomba: [pumpWord, !hasAutomation ? "em campo" : mode === "AUTO" ? "automático" : "manual"], rede: ["em breve"] },
-    ala: { sol: ["normal"], bat: [warnAt.has("bat") ? "com aviso" : "normal"], bomba: [warnAt.has("bomba") ? "com aviso" : "normal"], rede: ["em breve"] },
+    pot: { sol: [`${num(pv)} kW`], bat: [`${soc == null ? "—" : Math.round(soc)}%`, battery == null ? undefined : `${sign}${num(Math.abs(battery))} kW`], bomba: bombaPot, rede: redePot },
+    ele: { sol: [inverters.length ? `${num(inverters.reduce((a, d) => a + (point(d, "a_i") ?? 0), 0), 0)} A` : "—", "fase A, saída CA"], bat: [battery == null ? "—" : `${sign}${num(Math.abs(battery))} kW`, "na barra CA"], bomba: bombaPot, rede: redePot },
+    est: { sol: [sunny ? "gerando" : "sem sol"], bat: [charging ? "carregando" : discharging ? "descarregando" : "em repouso"], bomba: loadIsRede ? ["manual", "em campo"] : [pumpWord, !hasAutomation ? "em campo" : mode === "AUTO" ? "automático" : "manual"], rede: loadIsRede ? [redeWord, "automação na planta"] : ["em breve"] },
+    ala: { sol: ["normal"], bat: [warnAt.has("bat") ? "com aviso" : "normal"], bomba: [warnAt.has("bomba") ? "com aviso" : "normal"], rede: loadIsRede ? [warnAt.has("rede") ? "com aviso" : "normal"] : ["em breve"] },
   };
   const pick = (g: Sel) => () => setSel(g);
   const tagProps = (g: "sol" | "bat" | "bomba" | "rede", name: string) => ({ name, value: text[layer][g][0], sub: text[layer][g][1], tone: tone(g), selected: sel === g, warn: layer === "ala" && warnAt.has(g), onPick: pick(g) });
@@ -218,8 +237,8 @@ export default function Sinotico() {
     inv: `Inversores: ${inverters.length}`,
     ctrl: `QGBT e automação: ${!hasAutomation ? "sem automação" : automationOnline ? "online" : "sem comunicação"}`,
     bat: `${batteries.length > 1 ? "Baterias" : "Bateria"}: ${soc == null ? "sem leitura" : `${Math.round(soc)}%`}`,
-    bomba: `${pumpsName}: ${pumpWord}`,
-    rede: "Rede aérea: em breve",
+    bomba: loadIsRede ? `${pumpsName} ${pumpSpec}: manual, em campo` : `${pumpsName}: ${pumpWord}`,
+    rede: loadIsRede ? `Rede aérea: ${redeWord}` : "Rede aérea: em breve",
   };
   const pin = (at: number[]): CSSProperties => ({ left: at[0], top: at[1] });
   const requestCommand = (action: "on" | "off") => {
@@ -246,7 +265,7 @@ export default function Sinotico() {
       <div className="sn-kpis">
         <button type="button" onClick={pick("sol")} data-tone="sun"><span>Sol</span><b>{num(pv)} kW</b><small>{inverters.length ? `${num(inverters.reduce((a, d) => a + (point(d, "day_cap") ?? 0), 0), 0)} kWh hoje` : ""}</small></button>
         <button type="button" onClick={pick("bat")} data-tone="bat"><span>Bateria</span><b>{soc == null ? "—" : Math.round(soc)}%</b><small>{battery == null ? "" : `${sign}${num(Math.abs(battery))} kW`}</small></button>
-        <button type="button" onClick={pick("bomba")} data-tone="load"><span>Consumo</span><b>{num(load)} kW</b><small>{pumpOn ? pumpsName.toLowerCase() : "sem bomba"}</small></button>
+        <button type="button" onClick={pick(loadIsRede ? "rede" : "bomba")} data-tone="load"><span>Consumo</span><b>{num(load)} kW</b><small>{loadIsRede ? (redeOn ? "rede aérea" : "só a base") : pumpOn ? pumpsName.toLowerCase() : "sem bomba"}</small></button>
         <button type="button" onClick={pick("bat")} data-tone="mut"><span>Autonomia</span><b>{reachText}</b><small>sem sol</small></button>
       </div>
 
@@ -278,7 +297,7 @@ export default function Sinotico() {
               <Linha paths={cena.linhas.inv} color="var(--sn-brand)" on={sunny} seconds={pace(pv)} />
               <Linha paths={cena.linhas.bat} color="var(--sn-bat)" on={charging || discharging} rev={discharging} seconds={pace(Math.abs(battery ?? 0))} />
               <Linha paths={cena.linhas.bomba} color="var(--sn-load)" on={pumpOn} seconds={pace(load)} />
-              {rede && <Linha paths={cena.linhas.rede} color="var(--sn-load2)" on={false} />}
+              {rede && <Linha paths={cena.linhas.rede} color="var(--sn-load2)" on={redeOn} seconds={pace(load)} />}
               <g className="sn-dados" data-on={slLive || undefined}>{cena.linhas.dados.map((d) => <path key={d} d={d} />)}</g>
             </svg>
             <img src={cena.recorte} alt="" draggable={false} />
@@ -310,7 +329,7 @@ export default function Sinotico() {
           {layer === "ala" && warnAt.has("inv") && <Tag name="Inversores" value="com aviso" tone={warn} selected={sel === "inv"} warn onPick={pick("inv")} style={cena.etiquetas.inv} />}
           {(layer !== "ala" || warnAt.has("bat")) && <Tag {...tagProps("bat", batteries.length > 1 ? "Baterias" : "Bateria")} style={cena.etiquetas.bat} />}
           {(layer !== "ala" || warnAt.has("bomba")) && <Tag {...tagProps("bomba", pumpsName)} style={cena.etiquetas.bomba} />}
-          {rede && layer !== "ala" && <Tag {...tagProps("rede", "Rede aérea")} style={cena.etiquetas.rede} />}
+          {rede && (layer !== "ala" || (loadIsRede && warnAt.has("rede"))) && <Tag {...tagProps("rede", "Rede aérea")} style={cena.etiquetas.rede} />}
         </div>
       </div>
 
@@ -329,7 +348,8 @@ export default function Sinotico() {
               )}
             </div>
             <p className="sn-box">
-              {!hasAutomation ? "Operada em campo, sem automação cadastrada. O sistema só acompanha."
+              {loadIsRede ? "Operada só em campo, no manual. O sistema não comanda esta bomba e não mede o consumo dela separado: o consumo da planta aparece na rede aérea."
+                : !hasAutomation ? "Operada em campo, sem automação cadastrada. O sistema só acompanha."
                 : mode === "AUTO" ? `Automático: desliga em ${s.config.socMinDesliga}%, religa em ${s.config.socMinReliga}%, das ${s.config.horarioLiberacao} às ${s.config.horarioCorte}.`
                   : "Manual: a faixa automática está suspensa. A proteção de carga mínima continua ativa."}
             </p>
@@ -351,18 +371,27 @@ export default function Sinotico() {
             )}
             {hasWave && <p className="sn-note">Aqui quem comanda é a automação na planta. O comando pelo painel entra na Fase 2, depois do teste em campo.</p>}
             {hasAutomation && !automationOnline && <p className="sn-note" data-tone="warn">Automação sem comunicação: um comando enviado agora não chega à bomba.</p>}
-            <dl className="sn-facts">
+            {!loadIsRede && <dl className="sn-facts">
               <Fact k="Ligada hoje" v={duration(s.state.pumpOnSecondsToday)} />
               {relay && <Fact k="Relé" v={relay} />}
               <Fact k="Contator" v={contactor} />
               <Fact k="Conferência" v={HEALTH[s.derived.loadHealth] ?? "sem conferência"} />
-            </dl>
+            </dl>}
           </>
         )}
         {sel === "rede" && (
           <>
-            <div className="sn-title"><div><h2>Rede aérea</h2><p>{rede ? `${rede.pocos} poços artesianos` : "não cadastrada"}</p></div><span className="sn-badge" data-tone="warn">Em breve</span></div>
-            <p className="sn-box">A leitura e o comando desta carga entram quando o sistema passar a conhecer a segunda carga da planta. Os poços partem sozinhos ao energizar a rede.</p>
+            {loadIsRede ? (
+              <>
+                <div className="sn-title"><div><h2>Rede aérea {redeWord}</h2><p>{rede ? `${rede.pocos} poços artesianos` : "poços artesianos"}{redeOn ? `, ${num(load)} kW` : ""}</p></div><span className="sn-badge" data-tone="ok">Automação na planta</span></div>
+                <p className="sn-box">É a carga que a automação da planta comanda, pelo contator da rede aérea. Os poços partem sozinhos ao energizar a rede. O consumo mostrado é o da planta inteira; a leitura e o comando do contator pelo painel entram quando o controlador desta planta for cadastrado no sistema.</p>
+              </>
+            ) : (
+              <>
+                <div className="sn-title"><div><h2>Rede aérea</h2><p>{rede ? `${rede.pocos} poços artesianos` : "não cadastrada"}</p></div><span className="sn-badge" data-tone="warn">Em breve</span></div>
+                <p className="sn-box">A leitura e o comando desta carga entram quando o sistema passar a conhecer a segunda carga da planta. Os poços partem sozinhos ao energizar a rede.</p>
+              </>
+            )}
           </>
         )}
         {sel === "bat" && (
@@ -401,8 +430,8 @@ export default function Sinotico() {
               <div><h2>QGBT e automação</h2><p>{busV != null ? `Barra em ${num(busV)} V` : "contatores e interligação da planta"}</p></div>
               <span className="sn-badge" data-tone={hasAutomation && automationOnline ? "ok" : "warn"}>{!hasAutomation ? "Sem automação" : automationOnline ? "Online" : "Sem comunicação"}</span>
             </div>
-            <div className="sn-row"><b>{hasAutomation ? `K1, ${pumpsName.toLowerCase()}` : pumpsName}</b><span>{hasAutomation ? contactor : "operada em campo"}</span></div>
-            {rede && <div className="sn-row"><b>Rede aérea</b><span>em breve</span></div>}
+            <div className="sn-row"><b>{hasAutomation ? `K1, ${pumpsName.toLowerCase()}` : `${pumpsName} ${pumpSpec}`}</b><span>{hasAutomation ? contactor : "operada em campo"}</span></div>
+            {rede && <div className="sn-row"><b>Rede aérea</b><span>{loadIsRede ? `${redeWord}, contator na automação da planta` : "em breve"}</span></div>}
             <div className="sn-row"><b>Logger</b><span>{slLive ? `inversores e ${batteries.length > 1 ? "baterias" : "bateria"} respondendo` : "sem leitura ao vivo"}</span></div>
             <ul className="sn-log">
               {actions.length === 0 ? <li>Nenhuma ação registrada ainda.</li> : actions.map((a) => (
