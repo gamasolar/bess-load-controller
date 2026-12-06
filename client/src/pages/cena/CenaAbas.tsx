@@ -531,11 +531,12 @@ function cloudRow(d: Device, title: string): Row {
   };
 }
 
-function CamState({ id }: { id: number }) {
+function CamState({ id, onState }: { id: number; onState: (id: number, ok: boolean) => void }) {
   const [ok, setOk] = useState<boolean | null>(null);
+  const set = (v: boolean) => { setOk(v); onState(id, v); };
   return (
     <>
-      <img src={`/api/camera/${id}/frame.jpg`} alt="" style={{ display: "none" }} onLoad={() => setOk(true)} onError={() => setOk(false)} />
+      <img src={`/api/camera/${id}/frame.jpg`} alt="" style={{ display: "none" }} onLoad={() => set(true)} onError={() => set(false)} />
       <span className="cx-pill" data-tone={ok ? "ok" : ok === false ? "warn" : undefined}><i />{ok ? "imagem chegando" : ok === false ? "sem imagem" : "conferindo…"}</span>
     </>
   );
@@ -566,14 +567,23 @@ function PlantEquip({ slug, current }: { slug: string; current: boolean }) {
     : { name: "Controlador da bomba (relé)", via: "pela rede da usina, a cada 10 s", state: wFresh ? "respondendo" : "sem resposta", tone: wFresh ? "ok" : "warn",
         extra: wFresh ? `saída 1 ${w.pumpRelayClosed ? "fechada" : "aberta"}${w.contactorConfirmed == null ? ", sem retorno do contator" : w.contactorConfirmed ? ", contator confirmou" : ", contator não confirmou"}` : undefined });
 
-  const okN = rows.filter((r) => r.tone === "ok").length;
+  const [camOk, setCamOk] = useState<Record<number, boolean>>({});
+  const onCam = (id: number, ok: boolean) => setCamOk((m) => (m[id] === ok ? m : { ...m, [id]: ok }));
+  // Conta só o que o sistema supervisiona; o que ainda não está ligado aparece à parte.
+  const watched = rows.filter((r) => r.tone !== "off").length + siteCams.length;
+  const okN = rows.filter((r) => r.tone === "ok").length + siteCams.filter((c) => camOk[c.id]).length;
+  const notLinked = rows.filter((r) => r.tone === "off" && r.state !== "conferindo…").map((r) => r.name.replace(/ \(relé\)$/, "").toLowerCase());
   const lastCloud = s?.state.lastTelemetryAt ? Math.round((Date.now() - new Date(s.state.lastTelemetryAt).getTime()) / 1000) : null;
   return (
     <section className="cx-card" aria-labelledby={`cx-eq-${slug}`} data-current={current}>
       <header>
         <div>
           <h2 id={`cx-eq-${slug}`} className="d">{s ? plantName(s.site.name) : slug}</h2>
-          <p className="cx-sub">{okN} de {rows.length + siteCams.length} equipamentos respondendo agora. Última leitura da nuvem {ago(lastCloud)}.</p>
+          <p className="cx-sub">
+            {okN === watched ? `Todos os ${watched} equipamentos supervisionados respondendo.` : `${okN} de ${watched} equipamentos supervisionados respondendo.`}
+            {notLinked.length > 0 && ` Ainda sem supervisão no sistema: ${notLinked.join(" e ")}.`}
+            {" "}Última leitura da nuvem {ago(lastCloud)}.
+          </p>
         </div>
       </header>
       <ul className="cx-equip">
@@ -590,7 +600,7 @@ function PlantEquip({ slug, current }: { slug: string; current: boolean }) {
         {siteCams.map((c) => (
           <li key={c.id}>
             <div><b>Câmera</b><span className="cx-model">{c.name}</span><small>pela rede da usina</small></div>
-            <CamState id={c.id} />
+            <CamState id={c.id} onState={onCam} />
           </li>
         ))}
         {siteCams.length === 0 && (
