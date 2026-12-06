@@ -2,8 +2,8 @@ import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { publicProcedure, adminProcedure, router } from "./_core/trpc";
 import { z } from "zod";
-import { eq, desc, and, gte, lt, inArray, asc } from "drizzle-orm";
-import { bessActions, bessConfig as bessConfigTable, bessState, bessReadings } from "../drizzle/schema";
+import { eq, desc, and, gte, lt, inArray, asc, sql } from "drizzle-orm";
+import { bessActions, bessConfig as bessConfigTable, bessState, bessReadings, smartloggerLive } from "../drizzle/schema";
 import { distributeRunningTime } from "./pump-stats-runtime";
 import { usersRouter, invitationsRouter, sitesRouter, whatsappRouter, systemAdminEndpoints } from "./admin-routes";
 import { encerrar as encerrarNaCentral } from "./central";
@@ -1666,47 +1666,80 @@ export const appRouter = router({
     // Energy Trend (daily chart like FusionSolar)
     // ═══════════════════════════════════════════════════════
 
-    // ── Histórico agregado (SÓ LEITURA) do gráfico "Energia ao longo do tempo" da /planta.
-    //    Média de solar, consumo e SOC por faixa: hoje 30 min, 7 dias 2 h, 30 dias 6 h.
+    // ── Histórico agregado (SÓ LEITURA) do gráfico "Energia ao longo do tempo".
+    //    Média de solar, consumo e SOC por faixa. Onde há leitura direta da usina (gravada a cada
+    //    30 s em smartlogger_live), usa ela com faixa fina: hoje 5 min, 7 dias 30 min, 30 dias 2 h.
+    //    Sem leitura direta, usa a nuvem (bess_readings, ~15 min): hoje 15 min, 7 dias 2 h, 30 dias 6 h.
+    //    Nenhuma coleta nova: só lê o que já está gravado. A média é feita no banco (GROUP BY).
     energyHistory: publicProcedure
       .input(z.object({ slug: z.string(), days: z.union([z.literal(1), z.literal(7), z.literal(30)]) }))
       .query(async ({ input }) => {
         type P = { t: number; pv: number | null; load: number | null; soc: number | null };
         const site = await getSiteBySlug(input.slug);
         const db = await getDb();
-        if (!site || !db) return { bucketMinutes: 0, from: 0, points: [] as P[] };
+        if (!site || !db) return { bucketMinutes: 0, from: 0, source: "cloud" as const, points: [] as P[] };
         const now = new Date();
         const from = input.days === 1
           ? new Date(now.getFullYear(), now.getMonth(), now.getDate()) // meia-noite local (servidor em -03)
           : new Date(now.getTime() - input.days * 86_400_000);
-        const bucketMinutes = input.days === 1 ? 30 : input.days === 7 ? 120 : 360;
-        const rows = await db
-          .select({ at: bessReadings.createdAt, soc: bessReadings.soc, pv: bessReadings.pvPower, load: bessReadings.loadPower })
-          .from(bessReadings)
-          .where(and(eq(bessReadings.siteId, site.id), eq(bessReadings.valid, true), gte(bessReadings.createdAt, from)))
-          .orderBy(asc(bessReadings.createdAt));
-        const ms = bucketMinutes * 60_000;
-        const acc = new Map<number, { pv: number[]; load: number[]; soc: number[] }>();
-        for (const r of rows) {
-          const k = Math.floor(new Date(r.at).getTime() / ms) * ms;
-          const b = acc.get(k) ?? { pv: [], load: [], soc: [] };
-          if (r.pv != null) b.pv.push(Math.max(0, r.pv));
-          if (r.load != null) b.load.push(Math.max(0, r.load));
-          if (r.soc != null) b.soc.push(r.soc);
-          acc.set(k, b);
+        const num = (v: unknown) => (v == null ? null : Number.isFinite(Number(v)) ? Math.round(Number(v) * 10) / 10 : null);
+
+        // 1) Leitura direta, agregada no banco.
+        const liveMin = input.days === 1 ? 5 : input.days === 7 ? 30 : 120;
+        const sec = liveMin * 60;
+        const bucket = sql`FLOOR(UNIX_TIMESTAMP(${smartloggerLive.createdAt}) / ${sec}) * ${sec}`;
+        const live = await db
+          .select({
+            k: sql<number>`${bucket}`,
+            pv: sql<number | null>`AVG(GREATEST(${smartloggerLive.pvPowerKw}, 0))`,
+            load: sql<number | null>`AVG(GREATEST(${smartloggerLive.loadKw}, 0))`,
+            soc: sql<number | null>`AVG(${smartloggerLive.soc})`,
+          })
+          .from(smartloggerLive)
+          .where(and(eq(smartloggerLive.siteId, site.id), eq(smartloggerLive.ok, true), gte(smartloggerLive.createdAt, from)))
+          .groupBy(bucket)
+          .orderBy(bucket);
+        const liveMs = liveMin * 60_000;
+        // Só usa a direta se ela cobre o começo do período (senão o início ficaria em branco).
+        const useLive = live.length > 0 && Number(live[0].k) * 1000 <= from.getTime() + 3 * liveMs;
+
+        let bucketMinutes: number;
+        let filled: P[];
+        if (useLive) {
+          bucketMinutes = liveMin;
+          filled = live.map((r) => ({ t: Number(r.k) * 1000, pv: num(r.pv), load: num(r.load), soc: num(r.soc) }));
+        } else {
+          // 2) Nuvem (como antes, com faixa de 15 min para hoje).
+          bucketMinutes = input.days === 1 ? 15 : input.days === 7 ? 120 : 360;
+          const rows = await db
+            .select({ at: bessReadings.createdAt, soc: bessReadings.soc, pv: bessReadings.pvPower, load: bessReadings.loadPower })
+            .from(bessReadings)
+            .where(and(eq(bessReadings.siteId, site.id), eq(bessReadings.valid, true), gte(bessReadings.createdAt, from)))
+            .orderBy(asc(bessReadings.createdAt));
+          const ms = bucketMinutes * 60_000;
+          const acc = new Map<number, { pv: number[]; load: number[]; soc: number[] }>();
+          for (const r of rows) {
+            const k = Math.floor(new Date(r.at).getTime() / ms) * ms;
+            const b = acc.get(k) ?? { pv: [], load: [], soc: [] };
+            if (r.pv != null) b.pv.push(Math.max(0, r.pv));
+            if (r.load != null) b.load.push(Math.max(0, r.load));
+            if (r.soc != null) b.soc.push(r.soc);
+            acc.set(k, b);
+          }
+          const avg = (a: number[]) => (a.length ? Math.round((a.reduce((s, v) => s + v, 0) / a.length) * 10) / 10 : null);
+          filled = Array.from(acc.entries()).sort(([a], [b]) => a - b)
+            .map(([t, b]) => ({ t, pv: avg(b.pv), load: avg(b.load), soc: avg(b.soc) }));
         }
-        const avg = (a: number[]) => (a.length ? Math.round((a.reduce((s, v) => s + v, 0) / a.length) * 10) / 10 : null);
-        const filled = Array.from(acc.entries()).sort(([a], [b]) => a - b)
-          .map(([t, b]) => ({ t, pv: avg(b.pv), load: avg(b.load), soc: avg(b.soc) }));
         // Lacuna longa (3+ faixas sem leitura, ex.: link caído) vira ponto nulo: o
         // gráfico interrompe a linha em vez de desenhar uma reta inventada por cima.
+        const ms = bucketMinutes * 60_000;
         const points: P[] = [];
         for (const p of filled) {
           const prev = points[points.length - 1];
           if (prev && p.t - prev.t > 3 * ms) points.push({ t: prev.t + ms, pv: null, load: null, soc: null });
           points.push(p);
         }
-        return { bucketMinutes, from: from.getTime(), points };
+        return { bucketMinutes, from: from.getTime(), source: (useLive ? "direct" : "cloud") as "direct" | "cloud", points };
       }),
 
     energyTrend: publicProcedure
