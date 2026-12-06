@@ -161,10 +161,14 @@ export default function Sinotico() {
   const inverters = devices.filter((d) => d.kind === "inverter");
   const slLive = !!liveSL && liveSL.ok && liveSL.ageMs < 30_000;
   const soc = (slLive ? nn(liveSL!.soc) : null) ?? nn(s.derived.soc) ?? nn(s.state.currentSoc);
-  // Potências: as do estado da planta (mesma rodada de coleta que o controle usa).
-  const pv = nn(s.state.currentPvPower);
-  const battery = nn(s.state.currentBatteryPower); // + carrega, − descarrega
-  const load = nn(s.state.currentLoadPower);
+  // Potências: camada 1 = leitura direta da usina (SmartLogger por Modbus, a cada 10 s, a mesma que o Pi
+  // grava); camada 2 = nuvem (FusionSolar, rodada de minutos), só quando a direta falta ou passa de 30 s.
+  // Sinal da direta conferido em 05/12: essPowerKw negativo carregando (08:30, −33,6 kW com 39 kW de sol),
+  // então a bateria da tela (+ carrega, − descarrega) é o oposto dele.
+  const slEss = slLive ? nn(liveSL!.essPowerKw) : null;
+  const pv = (slLive ? nn(liveSL!.pvPowerKw) : null) ?? nn(s.state.currentPvPower);
+  const battery = (slEss != null ? -slEss : null) ?? nn(s.state.currentBatteryPower); // + carrega, − descarrega
+  const load = (slLive ? nn(liveSL!.loadKw) : null) ?? nn(s.state.currentLoadPower);
   const busV = slLive ? nn(liveSL!.voltageAbV) : null;
   const charging = (battery ?? 0) > FLOW_MIN_KW;
   const discharging = (battery ?? 0) < -FLOW_MIN_KW;
