@@ -236,6 +236,8 @@ function EnergyCard({ slug }: { slug: string }) {
   const pts = data?.points ?? [];
   const from = data?.from ?? 0;
   const today = days === 1 && from > 0;
+  const bm = data?.bucketMinutes ?? 0;
+  const step = bm >= 60 ? `${bm / 60} h` : `${bm} min`;
   const fmt = (t: number) => (today ? (t >= from + 24 * HOUR ? "24h" : `${new Date(t).getHours()}h`) : new Date(t).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }));
   const peak = pts.reduce<number | null>((m, p) => (p.pv != null && (m == null || p.pv > m) ? p.pv : m), null);
   const loads = pts.map((p) => p.load).filter((v): v is number => v != null);
@@ -245,7 +247,7 @@ function EnergyCard({ slug }: { slug: string }) {
       <header>
         <div>
           <h2 id="cx-energy" className="d">Produção e consumo</h2>
-          <p className="cx-sub">{days === 1 ? "Hoje desde a meia-noite, média a cada 30 min." : days === 7 ? "Últimos 7 dias, média a cada 2 h." : "Últimos 30 dias, média a cada 6 h."} Valores medidos, sem estimativa.</p>
+          <p className="cx-sub">{days === 1 ? "Hoje desde a meia-noite" : `Últimos ${days} dias`}, média a cada {step}{(data as { source?: string } | undefined)?.source === "direct" ? ", da leitura direta da usina" : ", da nuvem do fabricante"}. Valores medidos, sem estimativa.</p>
         </div>
         <div className="cx-seg" role="group" aria-label="Período">
           {([[1, "Hoje"], [7, "7 dias"], [30, "30 dias"]] as const).map(([d, l]) => <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)}>{l}</button>)}

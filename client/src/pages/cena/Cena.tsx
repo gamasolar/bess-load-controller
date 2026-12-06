@@ -134,12 +134,13 @@ export default function Cena() {
     const sum = (list: Device[], key: string) => { const v = list.map((d) => pt(d, key)).filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
     const sohs = ess.map((d) => pt(d, "battery_soh")).filter((x): x is number => x != null);
     const socs = ess.map((d) => pt(d, "battery_soc")).filter((x): x is number => x != null);
-    // Gráfico: meias horas desde a meia-noite.
-    const series: Array<{ pv: number | null; load: number | null }> = Array.from({ length: 48 }, () => ({ pv: null, load: null }));
+    // Gráfico: faixas desde a meia-noite, do tamanho que o histórico devolve (5 min com leitura direta).
+    const step = Math.max(1, hist?.bucketMinutes || 30), slots = Math.round(1440 / step);
+    const series: Array<{ pv: number | null; load: number | null }> = Array.from({ length: slots }, () => ({ pv: null, load: null }));
     const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
     for (const p of hist?.points ?? []) {
-      const i = Math.floor((p.t - midnight.getTime()) / 1_800_000);
-      if (i >= 0 && i < 48) series[i] = { pv: p.pv, load: p.load };
+      const i = Math.floor((p.t - midnight.getTime()) / (step * 60_000));
+      if (i >= 0 && i < slots) series[i] = { pv: p.pv, load: p.load };
     }
     const peaks = series.map((p) => p.pv).filter((x): x is number => x != null);
     const relay = !wave ? null : !wave.ok || wave.ageMs > 30_000 ? "sem leitura" : wave.pumpRelayClosed ? "fechado" : "aberto";

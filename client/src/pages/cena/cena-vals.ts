@@ -136,10 +136,10 @@ export function buildCena(d: PlantData, plants: PlantChip[], ui: UiState, set: (
   tagList.forEach((x) => { tg[x.g] = x; });
   const kpi = (id: Sel, label: string, val: string, sub: string, col: string, subInk?: string | null) => ({ label, val, sub, col, subInk: subInk || "var(--mut)", line: sel === id ? brand : line, aria: label + ": " + val + ", " + sub, pick: pick(id) });
 
-  // Gráfico do dia: 48 meias horas, escala que cabe o maior valor do dia (mínimo 80 kW, como no canvas).
+  // Gráfico do dia: faixas desde a meia-noite (48 de 30 min ou 288 de 5 min), escala que cabe o maior valor do dia (mínimo 80 kW, como no canvas).
   const pts = d.series;
   const top = Math.max(80, ...pts.flatMap((p) => [p.pv ?? 0, p.load ?? 0]));
-  const X = (i: number) => ((i / 47) * 358).toFixed(1), Y = (v: number) => (82 - (Math.min(top, v) / top) * 80).toFixed(1);
+  const X = (i: number) => ((i / Math.max(1, pts.length - 1)) * 358).toFixed(1), Y = (v: number) => (82 - (Math.min(top, v) / top) * 80).toFixed(1);
   const path = (k: "pv" | "load") => { let out = "", started = false; pts.forEach((p, i) => { const v = p[k]; if (v == null) { started = false; return; } out += (started ? "L" : "M") + X(i) + " " + Y(v); started = true; }); return out; };
   const pvIdx = pts.map((p, i) => (p.pv != null ? i : -1)).filter((i) => i >= 0);
   const area = pvIdx.length ? path("pv").replace(/M/g, "L").replace(/^L/, "M" + X(pvIdx[0]) + " 82L") + "L" + X(pvIdx[pvIdx.length - 1]) + " 82Z" : "";
