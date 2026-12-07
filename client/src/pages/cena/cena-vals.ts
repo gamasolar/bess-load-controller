@@ -202,7 +202,7 @@ export function buildCena(d: PlantData, plants: PlantChip[], ui: UiState, set: (
     whoText: !B.sys ? "Só em campo, pelos operadores. O sistema não comanda." : d.mode === "AUTO" ? "Automático: desliga em " + d.floor + "%, religa em " + d.religa + "%, das " + d.win + "." : "Modo manual: o sistema não liga nem desliga sozinho.",
     pumpRange: B.sys, pOffX: d.floor + "%", pOnX: d.religa + "%",
     pumpRangeText: d.soc == null ? "Sem leitura da carga." : "Carga em " + socTxt + "%, faltam " + Math.max(0, Math.round(d.soc - d.floor)) + " pontos para desligar.",
-    pumpToday: duration(B.todaySec), today: duration(B.todaySec), pumpAmp: SEM, pumpKName: B.sys ? "Relé K1" : "Comando", pumpK: B.sys ? (B.relay ?? "sem leitura") + (B.contactor === "fechado" || B.contactor === "aberto" ? ", contator " + B.contactor : "") : "em campo", pumpKwh: SEM,
+    pumpToday: duration(B.todaySec), today: duration(B.todaySec), pumpAmp: SEM, pumpKName: !B.sys ? "Comando" : B.contactor === "fechado" || B.contactor === "aberto" ? "Relé / contator" : "Relé K1", pumpK: B.sys ? (B.relay ?? "sem leitura") + (B.contactor === "fechado" || B.contactor === "aberto" ? " / " + B.contactor : "") : "em campo", pumpKwh: SEM,
     redeInk: rOn ? load2 : "var(--mut)", redeTitle: R.on == null ? R.name : rOn ? "Rede ligada" : "Rede desligada", redeSub: R.measured ? R.desc + (rOn ? ", " + kw(rk) : "") : R.desc + ", " + SEM,
     redeModeShow: false, isAuto: d.mode === "AUTO", isManual: d.mode !== "AUTO", autoBg: "transparent", autoInk: "var(--mut)", manBg: "transparent", manInk: "var(--mut)", setAuto: () => {}, setManual: () => {},
     ro: true, showCmd: false, showAsk: false, showAutoBox: false, btnOff: true, ask: () => {}, confirm: () => {}, cancel: () => {},
