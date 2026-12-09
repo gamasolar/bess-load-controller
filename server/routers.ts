@@ -1,10 +1,11 @@
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
-import { publicProcedure, adminProcedure, router } from "./_core/trpc";
+import { publicProcedure, protectedProcedure, adminProcedure, router } from "./_core/trpc";
 import { z } from "zod";
 import { eq, desc, and, gte, lt, inArray, asc, sql } from "drizzle-orm";
 import { bessActions, bessConfig as bessConfigTable, bessState, bessReadings, smartloggerLive } from "../drizzle/schema";
 import { distributeRunningTime } from "./pump-stats-runtime";
+import { getPumpHours } from "./pump-hours";
 import { usersRouter, invitationsRouter, sitesRouter, whatsappRouter, systemAdminEndpoints } from "./admin-routes";
 import { encerrar as encerrarNaCentral } from "./central";
 import { triggerSitePoll } from "./poll-scheduler";
@@ -1676,6 +1677,15 @@ export const appRouter = router({
     //    30 s em smartlogger_live), usa ela com faixa fina: hoje 5 min, 7 dias 30 min, 30 dias 2 h.
     //    Sem leitura direta, usa a nuvem (bess_readings, ~15 min): hoje 15 min, 7 dias 2 h, 30 dias 6 h.
     //    Nenhuma coleta nova: só lê o que já está gravado. A média é feita no banco (GROUP BY).
+    // Horas de bomba por dia, por carga, pela potência medida (só leitura; exige login).
+    pumpHours: protectedProcedure
+      .input(z.object({ slug: z.string(), days: z.number().int().min(7).max(400) }))
+      .query(async ({ input }) => {
+        const site = await getSiteBySlug(input.slug);
+        if (!site) return null;
+        return getPumpHours(site.id, input.slug, input.days);
+      }),
+
     energyHistory: publicProcedure
       .input(z.object({ slug: z.string(), days: z.union([z.literal(1), z.literal(7), z.literal(30)]) }))
       .query(async ({ input }) => {

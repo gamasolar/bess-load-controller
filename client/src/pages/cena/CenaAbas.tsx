@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../server/routers";
 import { trpc } from "@/lib/trpc";
+import PumpHours from "./PumpHours";
 import "./cena-abas.css";
 
 type Outputs = inferRouterOutputs<AppRouter>;
@@ -677,7 +678,7 @@ export default function CenaAbas() {
       </header>
       <main className="cx-main">
         {aba === "controle" && <Controle slug={slug} />}
-        {aba === "historico" && <><EnergyCard slug={slug} /><DeviceHistory key={slug} devices={devices} /></>}
+        {aba === "historico" && <><PumpHours key={`pump-${slug}`} slug={slug} /><EnergyCard slug={slug} /><DeviceHistory key={slug} devices={devices} /></>}
         {aba === "medicoes" && <Medicoes slug={slug} devices={devices} loading={tele.isLoading} />}
         {aba === "equipamentos" && <Equipamentos slug={slug} slugs={plants.length ? plants.map((p) => p.slug) : [slug]} />}
       </main>

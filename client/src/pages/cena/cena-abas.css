@@ -106,6 +106,16 @@
 .cx-legend i{width:14px;height:3px;border-radius:2px;background:var(--c)}
 .cx-legend i[data-dash="true"]{background:repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 7px)}
 .cx-chart{height:340px;margin:0 -6px}
+/* Tabela por mês (horas de bomba) */
+.cx-tablewrap{overflow-x:auto;margin:0 -4px}
+.cx-table{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+.cx-table caption{text-align:left;padding:0 4px 8px}
+.cx-table th,.cx-table td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+.cx-table thead th{font-size:12px;font-weight:600;color:var(--ink);vertical-align:bottom}
+.cx-table thead th span{font-weight:400;color:var(--mut)}
+.cx-table th:first-child{text-align:left}
+.cx-table tbody th{font-weight:600}
+.cx-table td[data-crit="true"]{color:var(--crit);font-weight:600}
 .cx-chart.sm{height:260px}
 .cx-tip{padding:8px 12px;border-radius:12px;background:rgba(16,14,19,.94);border:1px solid var(--line);font-size:13px;display:grid;gap:3px}
 .cx-tip p{margin:0;display:flex;align-items:center;gap:8px}
