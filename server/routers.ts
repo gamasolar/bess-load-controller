@@ -1672,11 +1672,6 @@ export const appRouter = router({
     // Energy Trend (daily chart like FusionSolar)
     // ═══════════════════════════════════════════════════════
 
-    // ── Histórico agregado (SÓ LEITURA) do gráfico "Energia ao longo do tempo".
-    //    Média de solar, consumo e SOC por faixa. Onde há leitura direta da usina (gravada a cada
-    //    30 s em smartlogger_live), usa ela com faixa fina: hoje 5 min, 7 dias 30 min, 30 dias 2 h.
-    //    Sem leitura direta, usa a nuvem (bess_readings, ~15 min): hoje 15 min, 7 dias 2 h, 30 dias 6 h.
-    //    Nenhuma coleta nova: só lê o que já está gravado. A média é feita no banco (GROUP BY).
     // Horas de bomba por dia, por carga, pela potência medida (só leitura; exige login).
     pumpHours: protectedProcedure
       .input(z.object({ slug: z.string(), days: z.number().int().min(7).max(400) }))
@@ -1686,6 +1681,11 @@ export const appRouter = router({
         return getPumpHours(site.id, input.slug, input.days);
       }),
 
+    // ── Histórico agregado (SÓ LEITURA) do gráfico "Energia ao longo do tempo".
+    //    Média de solar, consumo e SOC por faixa. Onde há leitura direta da usina (gravada a cada
+    //    30 s em smartlogger_live), usa ela com faixa fina: hoje 5 min, 7 dias 30 min, 30 dias 2 h.
+    //    Sem leitura direta, usa a nuvem (bess_readings, ~15 min): hoje 15 min, 7 dias 2 h, 30 dias 6 h.
+    //    Nenhuma coleta nova: só lê o que já está gravado. A média é feita no banco (GROUP BY).
     energyHistory: publicProcedure
       .input(z.object({ slug: z.string(), days: z.union([z.literal(1), z.literal(7), z.literal(30)]) }))
       .query(async ({ input }) => {
