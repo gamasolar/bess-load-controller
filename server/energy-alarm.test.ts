@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  ALARM_BOMBA_SEM_SOL, ALARM_CARGA_NOTURNA, ALARM_SOC_BAIXO_NOITE, ALARM_SOC_CRITICO,
+  ALARM_BOMBA_QUADRO, ALARM_BOMBA_SEM_SOL, ALARM_CARGA_NOTURNA, ALARM_POCOS_QUADRO, ALARM_SOC_BAIXO_NOITE, ALARM_SOC_CRITICO,
+  type ControllerView,
   decideEnergyAlarms, energyAlarmConfigFromEnv, isNight, DEFAULT_ENERGY_ALARM_CONFIG, sweepEnergyAlarms,
 } from "./energy-alarm";
 
@@ -109,5 +110,44 @@ describe("sweepEnergyAlarms", () => {
     const b = harness({ soc: 70, loadKw: 5, batteryKw: -5 }, [ALARM_BOMBA_SEM_SOL]);
     expect(await sweepEnergyAlarms(b.deps)).toEqual({ opened: 0, closed: 1, skipped: 0 });
     expect(b.calls).toEqual([`close:${ALARM_BOMBA_SEM_SOL}`]);
+  });
+});
+
+describe("decideEnergyAlarms — planta com controlador da usina", () => {
+  const ctl = (o: Partial<ControllerView> = {}): ControllerView => ({
+    pumpsOff: 25, pumpsRelayClosed: false, pumpsContactorClosed: false, wellsRelayClosed: false, wellsContactorClosed: false, ...o,
+  });
+  it("bombas ligadas pelo controlador às 18h não alarmam (08 e 09/12 abriram crítico falso)", () => {
+    const d = decideEnergyAlarms({ ...base, soc: 45, loadKw: 54, batteryKw: -50, localHour: 18, controller: ctl({ pumpsRelayClosed: true, pumpsContactorClosed: true }) });
+    expect(types(d)).toEqual([]);
+    expect(d.close).toEqual(expect.arrayContaining([ALARM_BOMBA_SEM_SOL, ALARM_BOMBA_QUADRO]));
+  });
+  it("bombas paradas pelo controlador em 25%: sem crítico (limite vira 20%)", () => {
+    const d = decideEnergyAlarms({ ...base, soc: 25, loadKw: 0.3, batteryKw: -0.3, localHour: 19.5, controller: ctl() });
+    expect(types(d)).toEqual([]);
+  });
+  it("noite gastando mais que o normal: aviso abaixo de 22%; crítico em 20%", () => {
+    expect(types(decideEnergyAlarms({ ...base, soc: 22, loadKw: 1, batteryKw: -1, localHour: 2, controller: ctl() }))).toEqual([ALARM_SOC_BAIXO_NOITE]);
+    expect(types(decideEnergyAlarms({ ...base, soc: 20, loadKw: 1, batteryKw: -1, localHour: 2, controller: ctl() }))).toEqual(expect.arrayContaining([ALARM_SOC_CRITICO]));
+  });
+  it("bomba ligada no quadro à noite: crítico; de dia: aviso", () => {
+    const noite = decideEnergyAlarms({ ...base, soc: 50, loadKw: 48, batteryKw: -47, localHour: 21, controller: ctl({ pumpsContactorClosed: true }) });
+    expect(noite.open.find((a) => a.type === ALARM_BOMBA_QUADRO)?.severity).toBe("CRITICAL");
+    expect(noite.open.find((a) => a.type === ALARM_BOMBA_QUADRO)?.description).toContain("fora do controlador");
+    const dia = decideEnergyAlarms({ ...base, soc: 50, loadKw: 48, batteryKw: 10, localHour: 11, controller: ctl({ pumpsContactorClosed: true }) });
+    expect(dia.open.find((a) => a.type === ALARM_BOMBA_QUADRO)?.severity).toBe("WARNING");
+  });
+  it("sem retorno do contator: carga alta com relé aberto também indica o quadro", () => {
+    const d = decideEnergyAlarms({ ...base, soc: 50, loadKw: 48, batteryKw: -47, localHour: 21, controller: ctl({ pumpsContactorClosed: null }) });
+    expect(types(d)).toContain(ALARM_BOMBA_QUADRO);
+  });
+  it("sem leitura do relé não afirma nem fecha", () => {
+    const d = decideEnergyAlarms({ ...base, soc: 50, loadKw: 48, batteryKw: -47, localHour: 21, controller: ctl({ pumpsRelayClosed: null, pumpsContactorClosed: null }) });
+    expect(types(d)).not.toContain(ALARM_BOMBA_QUADRO);
+    expect(d.close).not.toContain(ALARM_BOMBA_QUADRO);
+  });
+  it("poços ligados no quadro: aviso; poços do controlador até 18:30 não são carga noturna", () => {
+    expect(types(decideEnergyAlarms({ ...base, soc: 60, loadKw: 10, batteryKw: -10, localHour: 22, controller: ctl({ wellsContactorClosed: true }) }))).toContain(ALARM_POCOS_QUADRO);
+    expect(types(decideEnergyAlarms({ ...base, soc: 60, loadKw: 10, batteryKw: -10, localHour: 18, controller: ctl({ wellsRelayClosed: true, wellsContactorClosed: true }) }))).toEqual([]);
   });
 });

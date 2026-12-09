@@ -23,8 +23,8 @@ import { registerManualRoutes } from "../manuals-routes";
 import { getCameraStreamer, isCameraStreamingEnabled } from "../camera-stream";
 import { listCameras } from "../camera-store";
 import { startSmartloggerLive } from "../smartlogger-live";
-import { startWaveshareLive, sweepWaveshareAlarms, isWaveshareLiveEnabled } from "../waveshare-live";
-import { startControllerRuleLive } from "../controller-rule";
+import { startWaveshareLive, sweepWaveshareAlarms, isWaveshareLiveEnabled, getRelayLive, redeAuxInput } from "../waveshare-live";
+import { getControllerRule, startControllerRuleLive } from "../controller-rule";
 
 function getStorageRoot(): string {
   const override = process.env.STORAGE_DIR;
@@ -160,6 +160,22 @@ async function startServer() {
           const r = await sweepEnergyAlarms({
             config: cfg,
             sites: watched,
+            // Planta com controlador da usina: piso das bombas da última regra lida e relé/contatores
+            // ao vivo (só leitura recente; sem ela o relé fica "sem leitura" e nada se afirma).
+            controller: (slug) => {
+              const rule = getControllerRule(slug)?.rule;
+              if (!rule) return null;
+              const w = getRelayLive(slug);
+              const fresh = !!w && w.ok && Date.now() - w.readAt.getTime() < 60_000;
+              const di = redeAuxInput(slug);
+              return {
+                pumpsOff: rule.pumps.off,
+                pumpsRelayClosed: fresh ? w!.relays[0] ?? null : null,
+                pumpsContactorClosed: fresh ? w!.contactorConfirmed : null,
+                wellsRelayClosed: fresh ? w!.relays[1] ?? null : null,
+                wellsContactorClosed: fresh && di != null ? w!.inputs[di - 1] ?? null : null,
+              };
+            },
             listSites: async () => (await getAllSites()).map((x) => ({ id: x.id, slug: x.slug, name: x.name })),
             latestReading: async (siteId) => {
               const rows = await getReadings(siteId, 2);

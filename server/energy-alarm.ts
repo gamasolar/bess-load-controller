@@ -16,6 +16,9 @@ export const ALARM_SOC_CRITICO = "SOC_CRITICO";
 export const ALARM_SOC_BAIXO_NOITE = "SOC_BAIXO_NOITE";
 export const ALARM_BOMBA_SEM_SOL = "BOMBA_LIGADA_SEM_SOL";
 export const ALARM_CARGA_NOTURNA = "CARGA_NOTURNA_ALTA";
+/** Carga ligada pelo botão do quadro, por fora do controlador da usina (nada a desliga pela bateria). */
+export const ALARM_BOMBA_QUADRO = "BOMBA_LIGADA_NO_QUADRO";
+export const ALARM_POCOS_QUADRO = "POCOS_LIGADOS_NO_QUADRO";
 
 export type EnergyAlarmConfig = {
   /** SOC (%) abaixo do qual é crítico a qualquer hora. */
@@ -74,6 +77,23 @@ export type EnergyAlarmInput = {
   /** Hora local com fração (ex.: 17.5 = 17:30). */
   localHour: number;
   config?: Partial<EnergyAlarmConfig>;
+  /**
+   * Planta onde o controlador da usina (Pi) liga e desliga as cargas. Muda duas coisas:
+   * - bomba ligada pelo controlador é operação normal (ele a desliga no piso); o alerta é para
+   *   carga ligada no quadro, por fora dele (contator fechado com o relé aberto), a qualquer hora;
+   * - os avisos de SOC ficam abaixo do piso das bombas, onde o controlador já parou tudo.
+   */
+  controller?: ControllerView;
+};
+
+export type ControllerView = {
+  /** SOC em que o controlador desliga as bombas. */
+  pumpsOff: number;
+  /** Relé do controlador e retorno do contator; null = sem leitura recente. */
+  pumpsRelayClosed: boolean | null;
+  pumpsContactorClosed: boolean | null;
+  wellsRelayClosed: boolean | null;
+  wellsContactorClosed: boolean | null;
 };
 
 export type AlarmToOpen = { type: string; severity: "CRITICAL" | "WARNING"; description: string };
@@ -106,6 +126,11 @@ export function decideEnergyAlarms(input: EnergyAlarmInput): EnergyAlarmDecision
   if (input.readingAgeMin > cfg.maxIdadeMin) return { open, close };
 
   const night = isNight(input.localHour, cfg);
+  const ctl = input.controller;
+  // Com controlador: crítico 5 pontos abaixo do piso das bombas; aviso noturno 3 abaixo
+  // (a noite só com os auxiliares gasta 1–3 pontos; passar disso é carga a mais).
+  const socCritico = ctl ? Math.min(cfg.socCritico, ctl.pumpsOff - 5) : cfg.socCritico;
+  const socNoite = ctl ? Math.min(cfg.socNoite, ctl.pumpsOff - 3) : cfg.socNoite;
   const soc = input.soc;
   const load = input.loadKw;
   const bat = input.batteryKw ?? 0;
@@ -115,36 +140,65 @@ export function decideEnergyAlarms(input: EnergyAlarmInput): EnergyAlarmDecision
   const quedaPph = bat < 0 ? Math.round((-bat / 2) * 10) / 10 : 0;
 
   if (soc !== null) {
-    if (soc <= cfg.socCritico) {
+    if (soc <= socCritico) {
       open.push({
         type: ALARM_SOC_CRITICO, severity: "CRITICAL",
-        description: `SOC em ${soc}% às ${hora} (limite ${cfg.socCritico}%). Carga ${load ?? "?"} kW${quedaPph ? `, caindo ~${quedaPph} pontos/h` : ""}. Risco de proteção do BESS e Black Start presencial.`,
+        description: `SOC em ${soc}% às ${hora} (limite ${socCritico}%). Carga ${load ?? "?"} kW${quedaPph ? `, caindo ~${quedaPph} pontos/h` : ""}. Risco de proteção do BESS e Black Start presencial.`,
       });
-    } else if (soc >= cfg.socCritico + 5) {
+    } else if (soc >= socCritico + 5) {
       close.push(ALARM_SOC_CRITICO);
     }
 
-    if (night && soc <= cfg.socNoite) {
+    if (night && soc <= socNoite) {
       open.push({
         type: ALARM_SOC_BAIXO_NOITE, severity: "WARNING",
-        description: `SOC em ${soc}% às ${hora}, sem sol para recuperar (aviso em ${cfg.socNoite}%). Carga ${load ?? "?"} kW${quedaPph ? `, caindo ~${quedaPph} pontos/h` : ""}. Reduzir carga ou preparar para a madrugada.`,
+        description: `SOC em ${soc}% às ${hora}, sem sol para recuperar (aviso em ${socNoite}%). Carga ${load ?? "?"} kW${quedaPph ? `, caindo ~${quedaPph} pontos/h` : ""}. Reduzir carga ou preparar para a madrugada.`,
       });
-    } else if (!night || soc >= cfg.socNoite + 5) {
+    } else if (!night || soc >= socNoite + 5) {
       close.push(ALARM_SOC_BAIXO_NOITE);
     }
   }
 
+  if (ctl) {
+    // Bomba ligada pelo controlador não é alarme: ele a desliga no piso e no fim do horário.
+    close.push(ALARM_BOMBA_SEM_SOL);
+    const queda = quedaPph ? `, caindo ~${quedaPph} pontos/h` : "";
+    // Contator fechado com relé aberto = botão do quadro. Sem o retorno do contator, a carga alta
+    // com o relé aberto indica o mesmo. Sem leitura do relé não se afirma nada.
+    const pumpsOn = ctl.pumpsContactorClosed ?? (load !== null ? load >= cfg.bombaKw : null);
+    if (ctl.pumpsRelayClosed === false && pumpsOn === true) {
+      open.push({
+        type: ALARM_BOMBA_QUADRO, severity: night ? "CRITICAL" : "WARNING",
+        description: `Bombas ligadas no quadro às ${hora}, fora do controlador: nada as desliga pela bateria. SOC ${soc ?? "?"}%${queda}. Desligar no quadro quando terminar; o controlador para as bombas em ${ctl.pumpsOff}% só quando elas estão no automático.`,
+      });
+    } else if (ctl.pumpsRelayClosed !== null && pumpsOn === false) {
+      close.push(ALARM_BOMBA_QUADRO);
+    } else if (ctl.pumpsRelayClosed === true) {
+      close.push(ALARM_BOMBA_QUADRO);
+    }
+    if (ctl.wellsRelayClosed === false && ctl.wellsContactorClosed === true) {
+      open.push({
+        type: ALARM_POCOS_QUADRO, severity: "WARNING",
+        description: `Rede dos poços ligada no quadro às ${hora}, fora do controlador: nada a desliga pela bateria. SOC ${soc ?? "?"}%${queda}.`,
+      });
+    } else if (ctl.wellsRelayClosed === true || ctl.wellsContactorClosed === false) {
+      close.push(ALARM_POCOS_QUADRO);
+    }
+  }
+
   if (load !== null) {
-    if (night && load >= cfg.bombaKw) {
+    if (!ctl && night && load >= cfg.bombaKw) {
       open.push({
         type: ALARM_BOMBA_SEM_SOL, severity: "CRITICAL",
         description: `Bombas ligadas às ${hora} com ${load} kW de carga e sem sol. SOC ${soc ?? "?"}%${quedaPph ? `, caindo ~${quedaPph} pontos/h` : ""}. Desligar as bombas de 30 cv para a bateria atravessar a noite.`,
       });
-    } else if (!night || load < cfg.bombaKw * 0.7) {
+    } else if (!ctl && (!night || load < cfg.bombaKw * 0.7)) {
       close.push(ALARM_BOMBA_SEM_SOL);
     }
 
-    if (night && load >= cfg.cargaNoiteKw && load < cfg.bombaKw) {
+    // Carga ligada pelo controlador (poços até o fim do horário deles) não é "carga noturna a mais".
+    const ctlRunning = !!ctl && (ctl.pumpsRelayClosed === true || ctl.wellsRelayClosed === true);
+    if (night && !ctlRunning && load >= cfg.cargaNoiteKw && load < cfg.bombaKw) {
       open.push({
         type: ALARM_CARGA_NOTURNA, severity: "WARNING",
         description: `Carga noturna de ${load} kW às ${hora}, acima dos 5–6 kW normais do poço. SOC ${soc ?? "?"}%. Conferir o que mais está ligado.`,
@@ -179,6 +233,8 @@ export type EnergySweepDeps = {
   config?: EnergyAlarmConfig;
   /** Slugs vigiados; vazio = todos. */
   sites?: string[];
+  /** Planta com controlador da usina: regra e relé atuais (null = sem controlador). */
+  controller?: (slug: string) => ControllerView | null;
 };
 
 export async function sweepEnergyAlarms(deps: EnergySweepDeps): Promise<{ opened: number; closed: number; skipped: number }> {
@@ -196,6 +252,7 @@ export async function sweepEnergyAlarms(deps: EnergySweepDeps): Promise<{ opened
       readingAgeMin: (now.getTime() - r.at.getTime()) / 60_000,
       localHour: localHourNow(now),
       config: cfg,
+      controller: deps.controller?.(site.slug) ?? undefined,
     });
     const openTypes = new Set(await deps.listOpen(site.id));
     for (const a of decision.open) {
