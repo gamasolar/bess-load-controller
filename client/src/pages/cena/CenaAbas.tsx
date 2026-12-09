@@ -7,7 +7,7 @@
  *
  * Convenção do projeto: não citar a marca do equipamento de automação em texto visível.
  */
-import { ControllerRuleCard, ruleIsStale, useControllerRule } from "@/components/controle/ControllerRule";
+import { ControllerRuleCard, ctlHistItems, ruleIsStale, useControllerActions, useControllerRule } from "@/components/controle/ControllerRule";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -72,6 +72,7 @@ function Controle({ slug }: { slug: string }) {
   const ruleQ = useControllerRule(slug).data;
   const wave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
   const actions = trpc.bess.getActions.useQuery({ slug, limit: 30 }, { refetchInterval: 60_000 }).data ?? [];
+  const ctlActs = useControllerActions(slug, 2, ruleQ != null).data;
   const refresh = () => { utils.bess.getSiteStatus.invalidate({ slug }); utils.bess.getActions.invalidate({ slug }); };
   const save = trpc.bess.updateConfigV2.useMutation({
     onSuccess: (r) => { if (r.success) { toast.success("Limites salvos."); setAsk(false); setLim(null); } else toast.error(r.message); refresh(); },
@@ -101,6 +102,13 @@ function Controle({ slug }: { slug: string }) {
     : null;
   const mode = cfg!.controlMode;
   const ctlMode = ruleQ && !ruleIsStale(ruleQ) ? ruleQ.rule?.mode ?? null : null;
+  const log = [
+    ...actions.map((a) => ({
+      key: `p-${a.id}`, at: new Date(a.timestamp).getTime(), what: ACT[a.action] ?? a.action, soc: a.socAtTime ?? null,
+      who: a.userName ?? SRC[a.source] ?? a.source, note: null as string | null,
+    })),
+    ...ctlHistItems(slug, ctlActs),
+  ].sort((x, y) => y.at - x.at).slice(0, 30);
   const hasWave = !!wave;
   const live = soc == null ? "sem leitura" : soc <= lim.off ? "abaixo da desliga" : soc >= lim.on ? "acima da religa" : "entre desliga e religa";
   const summary = [
@@ -209,14 +217,15 @@ function Controle({ slug }: { slug: string }) {
         </section>
 
         <section className="cx-card" aria-labelledby="cx-log">
-          <header><div><h2 id="cx-log" className="d">{ruleQ ? "Ações registradas pelo painel" : "O que o sistema fez"}</h2><p className="cx-sub">{ruleQ ? "As manobras feitas pelo controlador da planta ainda não aparecem nesta lista." : `As últimas ${actions.length} ações registradas.`}</p></div></header>
-          {actions.length === 0 ? <p className="cx-note">Nenhuma ação registrada ainda.</p> : (
+          <header><div><h2 id="cx-log" className="d">O que o sistema fez</h2><p className="cx-sub">{ruleQ ? "Manobras do controlador da usina dos últimos 2 dias, junto com as ações feitas pelo painel." : `As últimas ${actions.length} ações registradas.`}</p></div></header>
+          {ctlActs && !ctlActs.ok && <p className="cx-note" data-tone="warn">Sem resposta do controlador agora ({ctlActs.err}); só as ações do painel aparecem.</p>}
+          {log.length === 0 ? <p className="cx-note">Nenhuma ação registrada ainda.</p> : (
             <ul className="cx-log">
-              {actions.map((a) => (
-                <li key={a.id}>
-                  <time>{when(a.timestamp)}</time>
-                  <b>{ACT[a.action] ?? a.action}{a.socAtTime != null ? <em>com a carga em {a.socAtTime}%</em> : null}</b>
-                  <span>{a.userName ?? SRC[a.source] ?? a.source}</span>
+              {log.map((a) => (
+                <li key={a.key}>
+                  <time>{when(new Date(a.at))}</time>
+                  <b>{a.what}{a.soc != null ? <em>com a carga em {Math.round(a.soc)}%</em> : null}</b>
+                  <span>{a.note ? `${a.who}: ${a.note}` : a.who}</span>
                 </li>
               ))}
             </ul>

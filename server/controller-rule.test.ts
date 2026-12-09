@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseControllerRule, parseRuleHosts } from "./controller-rule";
+import { parseControllerActions, parseControllerRule, parseRuleHosts } from "./controller-rule";
 
 const exemplo = {
   guarda: { ativa: true, sha16: "f5b0e7595f3fd483", desde: 1796800000, regra_pendente: false },
@@ -43,5 +43,20 @@ describe("parseRuleHosts", () => {
   it("monta a URL por planta", () => {
     expect(parseRuleHosts("barragem=192.168.88.248:8091, x")).toEqual([{ slug: "barragem", url: "http://192.168.88.248:8091/regra.json" }]);
     expect(parseRuleHosts(undefined)).toEqual([]);
+  });
+});
+
+describe("parseControllerActions", () => {
+  it("converte as manobras do registro da guarda (hora local da usina)", () => {
+    const r = parseControllerActions({ desde: "2026-12-08 00:00:00", truncado: false, eventos: [
+      { hora: "2026-12-09 08:51:00", carga: "bombas", acao: "LIGA", soc: 85, motivo: "SOC 85.0% >= 85% e janela", modo: "auto" },
+      { hora: "2026-12-09 18:30:10", carga: "pocos", acao: "DESLIGA", soc: null, motivo: "fora da janela", modo: null },
+    ] });
+    expect(r.actions[0]).toEqual({ at: Date.parse("2026-12-09T11:51:00Z"), load: "pumps", action: "ON", soc: 85, reason: "SOC 85.0% >= 85% e janela", mode: "auto" });
+    expect(r.actions[1].load).toBe("wells");
+    expect(r.actions[1].action).toBe("OFF");
+  });
+  it("recusa ação desconhecida", () => {
+    expect(() => parseControllerActions({ desde: "x", truncado: false, eventos: [{ hora: "x", carga: "bombas", acao: "ARMA", soc: 1, motivo: "", modo: null }] })).toThrow();
   });
 });

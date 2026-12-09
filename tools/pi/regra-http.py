@@ -8,9 +8,11 @@ Lê três coisas que já existem no Pi:
   3. o horário em que a guarda subiu, para avisar quando a regra foi alterada e ainda não vale;
   4. /var/lib/bess/guarda.estado.json (hora da última manobra de cada carga e partidas dos poços no dia),
      para a tela dizer quando a próxima manobra fica liberada.
+GET /manobras.json?dias=N (1–31, padrão 2) devolve as manobras do guarda.csv (LIGA e DESLIGA de cada
+carga), lendo o arquivo do fim para o começo só até o dia pedido.
 Os padrões abaixo repetem os de /opt/bess/guarda.py (v2.1) para o caso de faltar a variável.
 """
-import http.server, json, os, subprocess, time, hashlib, glob
+import http.server, json, os, subprocess, time, hashlib, glob, datetime, urllib.parse
 
 PORTA = int(os.environ.get("REGRA_PORTA", "8091"))
 CSV = "/var/lib/bess/guarda.csv"
@@ -66,6 +68,69 @@ def memoria():
         return {"erro": str(e)[:80]}
 
 
+CARGA = {"B": "bombas", "P": "pocos"}
+MAX_EVENTOS = 3000
+# O Pi não tem relógio próprio: num reinício ele pode gravar algumas linhas com a hora velha até acertar
+# pela internet. Por isso uma linha anterior ao corte não encerra a leitura; só uma sequência delas.
+ANTIGAS_SEGUIDAS = 720   # ~6 h de ciclos de 30 s
+
+
+def linhas_do_fim(caminho, bloco=65536):
+    """Linhas do arquivo da última para a primeira, sem carregar o arquivo inteiro."""
+    with open(caminho, "rb") as f:
+        f.seek(0, 2)
+        pos, resto = f.tell(), b""
+        while pos > 0:
+            ler = min(bloco, pos)
+            pos -= ler
+            f.seek(pos)
+            partes = (f.read(ler) + resto).split(b"\n")
+            resto = partes[0]
+            for l in reversed(partes[1:]):
+                if l.strip():
+                    yield l.decode("utf-8", "replace")
+        if resto.strip():
+            yield resto.decode("utf-8", "replace")
+
+
+def manobras(dias):
+    """LIGA/DESLIGA do guarda.csv desde o começo do dia (hoje - dias + 1). v1 (só bombas): acao sem prefixo."""
+    corte = (datetime.date.today() - datetime.timedelta(days=dias - 1)).strftime("%Y-%m-%d") + " 00:00:00"
+    eventos, truncado, antigas = [], False, 0
+    limite_futuro = (datetime.datetime.now() + datetime.timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    for linha in linhas_do_fim(CSV):
+        if linha.startswith("hora,"):
+            continue
+        campos = linha.split(",", 6)
+        if len(campos) < 7:
+            continue
+        hora, soc, estado, acao, rele, di, motivo = campos
+        if hora < corte:
+            antigas += 1
+            if antigas >= ANTIGAS_SEGUIDAS:
+                break
+            continue
+        antigas = 0
+        if hora > limite_futuro:
+            continue
+        partes = [p.strip() for p in motivo.split(" | ")]
+        modo = "manual" if motivo.startswith("modo: manual") else "auto" if motivo.startswith("modo: automático") else None
+        for tok in reversed(acao.split()):  # a lista inteira é invertida no fim
+            letra, _, a = tok.rpartition(":")
+            carga = CARGA.get(letra) if letra else "bombas"
+            if a not in ("LIGA", "DESLIGA") or carga is None:
+                continue
+            m = next((p.split(":", 1)[1].strip() for p in partes if p.startswith(carga + ":")), motivo if not letra else "")
+            eventos.append({"hora": hora, "carga": carga, "acao": a, "soc": float(soc) if soc else None,
+                            "motivo": m.replace(";", ","), "modo": modo})
+        if len(eventos) >= MAX_EVENTOS:
+            truncado = True
+            break
+    eventos.reverse()
+    eventos.sort(key=lambda e: e["hora"])   # estável: mantém bombas antes de poços no mesmo ciclo
+    return {"desde": corte, "eventos": eventos, "truncado": truncado}
+
+
 def montar():
     e = ambiente()
     num = lambda k: float(e[k])
@@ -92,10 +157,20 @@ def montar():
 
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path != "/regra.json":
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == "/regra.json":
+            gerar = montar
+        elif url.path == "/manobras.json":
+            try:
+                dias = int(urllib.parse.parse_qs(url.query).get("dias", ["2"])[0])
+            except ValueError:
+                dias = 2
+            dias = max(1, min(31, dias))
+            gerar = lambda: manobras(dias)
+        else:
             self.send_error(404); return
         try:
-            corpo, cod = json.dumps(montar(), ensure_ascii=False).encode(), 200
+            corpo, cod = json.dumps(gerar(), ensure_ascii=False).encode(), 200
         except Exception as e:
             corpo, cod = json.dumps({"erro": str(e)[:80]}).encode(), 503
         self.send_response(cod)

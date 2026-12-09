@@ -11,7 +11,7 @@ import { encerrar as encerrarNaCentral } from "./central";
 import { triggerSitePoll } from "./poll-scheduler";
 import { getLiveSnapshot } from "./smartlogger-live";
 import { getRelayLive, hasWaveshareController, redeAuxInput } from "./waveshare-live";
-import { getControllerRule, hasControllerRule } from "./controller-rule";
+import { getControllerActions, getControllerRule, hasControllerRule } from "./controller-rule";
 import {
   getDb,
   getAllSites,
@@ -766,6 +766,18 @@ export const appRouter = router({
       }),
     // Regra que o controlador da usina (Pi) está aplicando. Só leitura.
     // null = planta sem controlador que informe a regra (a tela usa o bess_config).
+    // Manobras feitas pelo controlador da usina (Pi), lidas do registro dele. Só leitura. null = sem controlador.
+    controllerActions: protectedProcedure
+      .input(z.object({ slug: z.string(), days: z.number().int().min(1).max(31).default(2) }))
+      .query(async ({ input }) => {
+        if (!hasControllerRule(input.slug)) return null;
+        try {
+          const r = await getControllerActions(input.slug, input.days);
+          return r && { ok: true as const, err: null, ...r };
+        } catch (e) {
+          return { ok: false as const, err: e instanceof Error ? e.message.slice(0, 120) : String(e), actions: [], truncated: false };
+        }
+      }),
     controllerRule: protectedProcedure
       .input(z.object({ slug: z.string() }))
       .query(({ input }) => {

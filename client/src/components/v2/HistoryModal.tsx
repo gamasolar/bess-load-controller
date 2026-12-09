@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
+import { CTL_UNWIRED_NOTE, ctlActionText, ctlBeforeWiring, ctlReason, useControllerActions, useControllerRule, type CtlAction } from "@/components/controle/ControllerRule";
 
 const sourceColor: Record<string, string> = {
   AUTO: "bg-blue-500/15 text-blue-300",
@@ -43,7 +44,11 @@ const KINDS = [
   { id: "pump", label: "Liga e desliga", sources: undefined, actions: ["TURN_ON", "TURN_OFF"] as const },
   { id: "setup", label: "Modo e configuração", sources: undefined, actions: ["MODE_CHANGE", "CONFIG_CHANGE"] as const },
   { id: "blackout", label: "Blackout", sources: ["BLACKOUT"] as const, actions: undefined },
+  // Só onde há controlador da usina: manobras lidas do registro dele, não do banco.
+  { id: "ctl", label: "Controlador da usina", sources: undefined, actions: undefined },
 ] as const;
+/** O controlador devolve no máximo 31 dias do registro dele. */
+const CTL_MAX_DAYS = 31;
 type KindId = (typeof KINDS)[number]["id"];
 
 const PAGE = 200;
@@ -73,6 +78,12 @@ export function HistoryPanel({ slug, active = true }: { slug: string; active?: b
     return { from: ms ? anchor - ms : undefined, to: undefined };
   }, [period, dateFrom, dateTo, anchor]);
   const k = KINDS.find((x) => x.id === kind)!;
+  const ruled = useControllerRule(slug).data != null;
+  const wantCtl = ruled && (kind === "all" || kind === "pump" || kind === "ctl");
+  const ctlDays = Math.max(1, Math.min(CTL_MAX_DAYS, range.from != null ? Math.ceil((Date.now() - range.from) / 86_400_000) : CTL_MAX_DAYS));
+  const ctlQ = useControllerActions(slug, ctlDays, active && wantCtl).data;
+  const ctlRows: CtlAction[] = !wantCtl ? [] : (ctlQ?.actions ?? [])
+    .filter((a) => (range.from == null || a.at >= range.from) && (range.to == null || a.at < range.to));
 
   const { data, isLoading, isFetching } = trpc.bess.getActions.useQuery(
     {
@@ -80,9 +91,14 @@ export function HistoryPanel({ slug, active = true }: { slug: string; active?: b
       sources: k.sources ? [...k.sources] : undefined,
       actions: k.actions ? [...k.actions] : undefined,
     },
-    { enabled: active, refetchInterval: active && period === "24h" ? 30_000 : false, placeholderData: (prev) => prev },
+    { enabled: active && kind !== "ctl", refetchInterval: active && period === "24h" ? 30_000 : false, placeholderData: (prev) => prev },
   );
-  const count = data?.length ?? 0;
+  const panelRows = kind === "ctl" ? [] : data ?? [];
+  const count = panelRows.length;
+  const rows = [
+    ...panelRows.map((a: any) => ({ t: new Date(a.timestamp).getTime(), a, c: null as CtlAction | null })),
+    ...ctlRows.map((c) => ({ t: c.at, a: null as any, c })),
+  ].sort((x, y) => y.t - x.t);
   const truncated = count >= limit;
 
   return (
@@ -102,21 +118,36 @@ export function HistoryPanel({ slug, active = true }: { slug: string; active?: b
             </div>
           )}
           <div className="flex flex-wrap gap-1.5">
-            {KINDS.map((x) => (
+            {KINDS.filter((x) => x.id !== "ctl" || ruled).map((x) => (
               <Button key={x.id} size="sm" variant={kind === x.id ? "secondary" : "ghost"} onClick={() => setKind(x.id)}>{x.label}</Button>
             ))}
           </div>
           <p className="text-xs text-muted-foreground">
-            {isLoading ? "Carregando…"
-              : count === 0 ? "Nenhuma ação neste período."
+            {kind !== "ctl" && (isLoading ? "Carregando…"
+              : count === 0 ? "Nenhuma ação do painel neste período."
               : truncated ? `Mostrando as ${count} mais recentes do período; há mais.`
-              : `${count} ${count === 1 ? "ação" : "ações"} no período.`}
-            {isFetching && !isLoading ? " Atualizando…" : ""}
+              : `${count} ${count === 1 ? "ação" : "ações"} do painel no período.`)}
+            {wantCtl && (!ctlQ ? " Lendo as manobras do controlador…"
+              : !ctlQ.ok ? ` Sem resposta do controlador (${ctlQ.err}): as manobras dele não aparecem agora.`
+              : ` ${ctlRows.length} ${ctlRows.length === 1 ? "manobra" : "manobras"} do controlador da usina${range.from == null || ctlDays === CTL_MAX_DAYS ? ` (mostra até ${CTL_MAX_DAYS} dias)` : ""}${ctlQ.truncated ? "; há mais antigas" : ""}.`)}
+            {isFetching && !isLoading && kind !== "ctl" ? " Atualizando…" : ""}
           </p>
         </div>
 
         <div className="space-y-2">
-          {data?.map((a: any) => (
+          {rows.map(({ a, c }) => c ? (
+            <div key={`ctl-${c.at}-${c.load}`} className="flex items-start gap-3 border border-white/5 rounded-md p-3 text-sm">
+              <div className="font-mono text-xs text-muted-foreground w-32 shrink-0">{formatTs(new Date(c.at))}</div>
+              <div className="flex flex-wrap items-center gap-2 flex-1">
+                <Badge className="bg-teal-500/15 text-teal-300">CONTROLADOR</Badge>
+                <Badge className={c.action === "ON" ? actionColor.TURN_ON : actionColor.TURN_OFF}>{ctlActionText(c)}</Badge>
+                {c.soc != null && <span className="font-mono text-xs">SOC {Math.round(c.soc)}%</span>}
+                {c.mode === "manual" && <span className="text-xs text-muted-foreground">bombas fora do automático</span>}
+                {ctlBeforeWiring(slug, c.at) && <span className="text-xs text-amber-300/80">{CTL_UNWIRED_NOTE}</span>}
+                <p className="w-full text-xs text-muted-foreground mt-1">{ctlReason(c.reason)}</p>
+              </div>
+            </div>
+          ) : (
             <div key={a.id} className="flex items-start gap-3 border border-white/5 rounded-md p-3 text-sm">
               <div className="font-mono text-xs text-muted-foreground w-32 shrink-0">{formatTs(a.timestamp)}</div>
               <div className="flex flex-wrap items-center gap-2 flex-1">
@@ -166,7 +197,7 @@ export function HistoryModal({
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Histórico de ações — {siteName}</DialogTitle>
-          <DialogDescription>Comandos, mudanças de modo e de configuração registrados para esta planta.</DialogDescription>
+          <DialogDescription>Comandos, mudanças de modo e de configuração registrados para esta planta e, onde houver, as manobras do controlador da usina.</DialogDescription>
         </DialogHeader>
         <HistoryPanel slug={slug} active={open} />
       </DialogContent>

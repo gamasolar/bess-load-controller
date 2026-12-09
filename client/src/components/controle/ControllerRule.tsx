@@ -128,3 +128,46 @@ export function ControllerNext({ slug, title = true, className, style }: {
     </section>
   );
 }
+
+// ── Manobras feitas pelo controlador da usina (registro do Pi) ──
+
+export type CtlActionsQuery = NonNullable<ReturnType<typeof useControllerActions>["data"]>;
+export type CtlAction = CtlActionsQuery["actions"][number];
+
+/** Só busca onde há controlador (`enabled`); o Pi lê o registro do fim até o dia pedido. */
+export function useControllerActions(slug: string, days: number, enabled: boolean) {
+  return trpc.bess.controllerActions.useQuery({ slug, days }, { enabled, refetchInterval: 60_000, retry: false });
+}
+
+export function ctlActionText(a: Pick<CtlAction, "load" | "action">): string {
+  return `${a.action === "ON" ? "Ligou" : "Desligou"} ${a.load === "pumps" ? "as bombas" : "os poços"}`;
+}
+
+/** Até esta data o relé do controlador da Barragem não estava ligado ao contator (instalado em 08/12/2026):
+ *  as manobras registradas antes disso não moveram a bomba. */
+const RELAY_WIRED_FROM: Record<string, number> = { barragem: Date.parse("2026-12-08T00:00:00-03:00") };
+export const ctlBeforeWiring = (slug: string, at: number) => at < (RELAY_WIRED_FROM[slug] ?? 0);
+export const CTL_UNWIRED_NOTE = "relé ainda não ligado ao contator: não moveu a carga";
+
+/** Motivo gravado pela guarda, em português de tela. */
+export function ctlReason(r: string): string {
+  return r
+    .replace(/sem leitura válida do logger/g, "sem leitura da bateria")
+    .replace(/fora da janela (\d\d:\d\d)-(\d\d:\d\d)/g, "fora do horário $1–$2")
+    .replace(/^fora da janela$/g, "fora do horário")
+    .replace(/SOC (\d+(?:\.\d+)?)%/g, (_, v) => `bateria em ${Math.round(Number(v))}%`)
+    .replace(/ >= /g, " ≥ ").replace(/ <= /g, " ≤ ")
+    .replace(/ e janela$/, ", dentro do horário")
+    .replace(/; relé: .*/, " (falha ao falar com o relé)");
+}
+
+/** Item comum para juntar ações do painel e manobras do controlador numa lista só. */
+export interface HistItem { key: string; at: number; who: string; src: string; what: string; soc: number | null; note: string | null }
+
+export function ctlHistItems(slug: string, q: CtlActionsQuery | null | undefined): HistItem[] {
+  return (q?.actions ?? []).map((a, i) => ({
+    key: `ctl-${a.at}-${a.load}-${i}`, at: a.at, who: "Controlador da usina", src: "CTL",
+    what: ctlActionText(a), soc: a.soc,
+    note: ctlReason(a.reason) + (a.mode === "manual" ? " · bombas fora do automático" : "") + (ctlBeforeWiring(slug, a.at) ? ` · ${CTL_UNWIRED_NOTE}` : ""),
+  }));
+}

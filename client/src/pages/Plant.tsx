@@ -1,4 +1,4 @@
-import { ControllerNext, ControllerRuleCard, ruleIsStale, useControllerRule } from "@/components/controle/ControllerRule";
+import { ControllerNext, ControllerRuleCard, ctlHistItems, ruleIsStale, useControllerActions, useControllerRule, type HistItem } from "@/components/controle/ControllerRule";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useRoute } from "wouter";
 import { Area, CartesianGrid, ComposedChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -606,6 +606,7 @@ function Controle({ slug }: { slug: string }) {
   const cams = trpc.camera.list.useQuery(undefined, { refetchInterval: 60_000 }).data ?? [];
   const siteCams = (cams as Array<{ slug: string; cameras: Array<{ id: number; name: string }> }>).find((x) => x.slug === slug)?.cameras ?? [];
   const actions = trpc.bess.getActions.useQuery({ slug, limit: 25 }, { enabled: !!slug, refetchInterval: 60_000 }).data ?? [];
+  const ctlActs = useControllerActions(slug, 2, ruleQ != null).data;
 
   const invalidate = () => { utils.bess.getSiteStatus.invalidate({ slug }); utils.bess.getActions.invalidate({ slug }); };
   const command = trpc.bess.command.useMutation({ onSuccess: (r) => { (r.success ? toast.success : toast.error)(r.message); invalidate(); }, onError: (e) => toast.error(e.message) });
@@ -627,6 +628,14 @@ function Controle({ slug }: { slug: string }) {
   const mode = s.config.controlMode;
   const pumpState = s.derived.pumpState;
   const ctl = ruleQ?.rule ?? null;
+  // Ações do painel + manobras do controlador numa lista só, da mais nova para a mais antiga.
+  const hist: HistItem[] = [
+    ...actions.map((a) => ({
+      key: `p-${a.id}`, at: new Date(a.timestamp).getTime(), who: SRC_LABEL[a.source] ?? a.source, src: a.source,
+      what: ACT_LABEL[a.action] ?? a.action, soc: a.socAtTime ?? null, note: a.userName ?? null,
+    })),
+    ...ctlHistItems(slug, ctlActs),
+  ].sort((x, y) => y.at - x.at).slice(0, 25);
   const dirty = !!lim && (lim.off !== s.config.socMinDesliga || lim.on !== s.config.socMinReliga || lim.cd !== (s.config.cooldownAcao ?? 5));
   const limErr = lim && lim.on - lim.off < 3 ? "A religa precisa ficar ao menos 3 pontos acima da desliga." : null;
 
@@ -696,19 +705,22 @@ function Controle({ slug }: { slug: string }) {
       )}
 
       <section className="pc-card">
-        <h3>{ruleQ ? "Histórico de ações do painel" : "Histórico de ações"}</h3>
-        {ruleQ && <p className="pc-note">As manobras feitas pelo controlador da planta ainda não aparecem nesta lista.</p>}
-        {actions.length === 0
+        <h3>Histórico de ações</h3>
+        {ruleQ && <p className="pc-note">
+          Manobras do controlador da usina dos últimos 2 dias, junto com as ações feitas pelo painel.
+          {ctlActs && !ctlActs.ok && <> <b className="pc-warn">Sem resposta do controlador agora ({ctlActs.err}); só as ações do painel aparecem.</b></>}
+        </p>}
+        {hist.length === 0
           ? <p className="plant-note">Nenhuma ação registrada ainda.</p>
           : (
             <ul className="pc-hist">
-              {actions.map((a) => (
-                <li key={a.id}>
-                  <time>{new Date(a.timestamp).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time>
-                  <span className="pc-src" data-src={a.source}>{SRC_LABEL[a.source] ?? a.source}</span>
-                  <span className="pc-act">{ACT_LABEL[a.action] ?? a.action}</span>
-                  {a.socAtTime != null && <span className="pc-soc">SOC {a.socAtTime}%</span>}
-                  {a.userName && <span className="pc-user">{a.userName}</span>}
+              {hist.map((a) => (
+                <li key={a.key}>
+                  <time>{new Date(a.at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time>
+                  <span className="pc-src" data-src={a.src}>{a.who}</span>
+                  <span className="pc-act">{a.what}</span>
+                  {a.soc != null && <span className="pc-soc">SOC {Math.round(a.soc)}%</span>}
+                  {a.note && <span className="pc-user">{a.note}</span>}
                 </li>
               ))}
             </ul>

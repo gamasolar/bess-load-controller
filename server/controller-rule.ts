@@ -127,3 +127,51 @@ export function startControllerRuleLive(): void {
   _timer = setInterval(tick, ms);
   for (const h of hosts) console.log(`[ControllerRule] ${h.slug}: lendo a regra do controlador em ${h.url} a cada ${ms / 1000}s (só leitura)`);
 }
+
+// ── Manobras do controlador (LIGA/DESLIGA do guarda.csv no Pi) — sob demanda, cache de 60 s ──
+const manobra = z.object({
+  hora: z.string(), carga: z.enum(["bombas", "pocos"]), acao: z.enum(["LIGA", "DESLIGA"]),
+  soc: z.number().nullable(), motivo: z.string(), modo: z.enum(["auto", "manual"]).nullable(),
+});
+const manobrasResp = z.object({ desde: z.string(), eventos: z.array(manobra), truncado: z.boolean() });
+
+export interface ControllerAction {
+  /** ms; a hora do CSV é local da usina (America/Sao_Paulo, −03:00, sem horário de verão). */
+  at: number;
+  load: "pumps" | "wells";
+  action: "ON" | "OFF";
+  soc: number | null;
+  reason: string;
+  mode: "auto" | "manual" | null;
+}
+
+export function parseControllerActions(raw: unknown): { actions: ControllerAction[]; truncated: boolean } {
+  const r = manobrasResp.parse(raw);
+  return {
+    truncated: r.truncado,
+    actions: r.eventos.map((e) => ({
+      at: new Date(e.hora.replace(" ", "T") + "-03:00").getTime(),
+      load: e.carga === "bombas" ? "pumps" : "wells",
+      action: e.acao === "LIGA" ? "ON" : "OFF",
+      soc: e.soc, reason: e.motivo, mode: e.modo,
+    })),
+  };
+}
+
+const _actCache = new Map<string, { at: number; value: { actions: ControllerAction[]; truncated: boolean } }>();
+const ACT_CACHE_MS = 60_000;
+
+/** null = planta sem controlador. Lança erro se o Pi não responder (a tela avisa). */
+export async function getControllerActions(slug: string, days: number): Promise<{ actions: ControllerAction[]; truncated: boolean } | null> {
+  const host = parseRuleHosts(process.env.CONTROLLER_RULE_HOSTS).find((h) => h.slug === slug);
+  if (!host) return null;
+  const d = Math.max(1, Math.min(31, Math.round(days)));
+  const key = `${slug}:${d}`;
+  const hit = _actCache.get(key);
+  if (hit && Date.now() - hit.at < ACT_CACHE_MS) return hit.value;
+  const res = await fetch(host.url.replace(/\/regra\.json$/, `/manobras.json?dias=${d}`), { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`controlador respondeu HTTP ${res.status}`);
+  const value = parseControllerActions(await res.json());
+  _actCache.set(key, { at: Date.now(), value });
+  return value;
+}
