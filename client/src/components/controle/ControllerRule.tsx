@@ -1,0 +1,130 @@
+/**
+ * Regra em uso no controlador da usina (Pi). Só mostra: os limites estão gravados no controlador
+ * e mudar por aqui é uma etapa futura. Usada no lugar dos limites do banco onde o Pi comanda.
+ */
+import { useEffect, useState, type CSSProperties } from "react";
+import { trpc } from "@/lib/trpc";
+import { controllerNext, kwhPerPctFor, type NextAction } from "@/lib/controller-next";
+
+export type RuleQuery = NonNullable<ReturnType<typeof useControllerRule>["data"]>;
+export type Rule = NonNullable<RuleQuery["rule"]>;
+
+/** null = a planta não tem controlador que informe a regra; usar o bess_config como antes. */
+export function useControllerRule(slug: string) {
+  return trpc.bess.controllerRule.useQuery({ slug }, { refetchInterval: 60_000, retry: false });
+}
+
+const STALE_MS = 5 * 60_000;
+const pct = (v: number) => `${Math.round(v)}%`;
+const ago = (ms: number | null) => (ms == null ? "" : ms < 90_000 ? "há 1 min" : `há ${Math.round(ms / 60_000)} min`);
+const hhmm = (d: Date | string | null) => (d ? new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "—");
+
+/** Frase curta para cabeçalhos ("quem comanda"). */
+export function ruleSentence(r: Rule): string {
+  const w = r.wells ? ` Poços ligam com ${pct(r.wells.on)} e param em ${pct(r.wells.off)}, das ${r.wells.from} às ${r.wells.to}.` : "";
+  if (r.mode === "manual") return `Bombas fora do automático: o controlador não liga as bombas.${r.wells ? ` Poços a qualquer hora, param em ${pct(r.wells.offManual)}.` : ""}`;
+  return `Controlador da usina: bombas ligam com ${pct(r.pumps.on)} e param em ${pct(r.pumps.off)}, das ${r.pumps.from} às ${r.pumps.to}.${w}`;
+}
+
+export function ruleIsStale(q: RuleQuery): boolean {
+  return !q.ok || q.ageMs == null || q.ageMs > STALE_MS;
+}
+
+export function ControllerRuleCard({ slug, q, soc, kind }: { slug: string; q: RuleQuery; soc: number | null; kind: "cx" | "pc" }) {
+  const r = q.rule;
+  const note = kind === "cx" ? "cx-note" : "pc-note";
+  const warn = kind === "cx" ? { className: note, "data-tone": "warn" } : { className: `${note} pc-warn` };
+  const Title = kind === "cx" ? "h2" : "h3";
+
+  const rows: Array<[string, string]> = !r ? [] : [
+    ["Bombas", `ligam com ${pct(r.pumps.on)}, param em ${pct(r.pumps.off)}, das ${r.pumps.from} às ${r.pumps.to}; pelo menos ${r.pumps.minGapMin} min entre manobras`],
+    ...(r.wells ? [["Poços", `ligam com ${pct(r.wells.on)}, param em ${pct(r.wells.off)}, das ${r.wells.from} às ${r.wells.to}; até ${r.wells.maxStarts} partidas por dia`] as [string, string]] : []),
+    ["Bombas fora do automático", r.wells ? `o controlador não liga as bombas; os poços podem rodar a qualquer hora e param em ${pct(r.wells.offManual)}` : "o controlador não liga as bombas"],
+    ["Modo agora", r.mode === "manual" ? "bombas fora do automático" : r.mode === "auto" ? "automático" : "sem leitura"],
+  ];
+
+  return (
+    <section className={kind === "cx" ? "cx-card" : "pc-card"} aria-labelledby="regra-ctl">
+      <header>
+        <div>
+          <Title id="regra-ctl" className={kind === "cx" ? "d" : undefined}>Regra em uso no controlador da usina</Title>
+          <p className={kind === "cx" ? "cx-sub" : "pc-sub"}>
+            Quem liga e desliga as cargas é o controlador na planta. Estes são os limites gravados nele{q.readAt ? `, lidos ${ago(q.ageMs)}` : ""}.
+          </p>
+        </div>
+      </header>
+      {!r && <p {...warn}>Sem leitura da regra do controlador ({q.err ?? "sem resposta"}). A tela não mostra outra regra no lugar.</p>}
+      {r && kind === "cx" && (
+        <div className="cx-bar" role="img" aria-label={`Carga ${soc == null ? "sem leitura" : pct(soc)}, bombas param em ${pct(r.pumps.off)} e ligam em ${pct(r.pumps.on)}`}>
+          <i style={{ width: `${Math.max(0, Math.min(100, soc ?? 0))}%` }} />
+          <span data-k="off" data-label={`bombas param ${pct(r.pumps.off)}`} style={{ left: `${r.pumps.off}%` }} />
+          <span data-k="on" data-label={`bombas ligam ${pct(r.pumps.on)}`} style={{ left: `${r.pumps.on}%` }} />
+        </div>
+      )}
+      {r && (
+        <dl style={{ margin: 0, display: "grid", gap: 8 }}>
+          {rows.map(([k, v]) => (
+            <div key={k} style={{ display: "grid", gridTemplateColumns: "minmax(0, 12em) minmax(0, 1fr)", gap: 12, fontSize: 14, lineHeight: 1.4 }}>
+              <dt style={{ fontWeight: 600 }}>{k}</dt>
+              <dd style={{ margin: 0 }}>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {r && <ControllerNext slug={slug} style={{ marginTop: 4 }} />}
+      {r && r.pending && <p {...warn}>A regra foi alterada no controlador e só passa a valer quando ele reiniciar.</p>}
+      <p className={note}>Mudar estes limites pela tela é uma etapa seguinte. Por enquanto, a mudança é feita no controlador.</p>
+    </section>
+  );
+}
+
+/** Leitura direta da bateria serve para o horário previsto só se for recente. */
+const SL_FRESH_MS = 2 * 60_000;
+
+/**
+ * Regra do controlador + próxima ação de cada carga. `q` null = planta sem controlador que informe
+ * a regra (a tela segue como antes). `items` null = sem regra confiável agora (sem leitura ou velha):
+ * a tela avisa e não mostra regra nenhuma no lugar.
+ */
+export function useControllerNext(slug: string): { q: RuleQuery | null | undefined; items: NextAction[] | null } {
+  const q = useControllerRule(slug).data;
+  const sl = trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 30_000, retry: false, enabled: q != null }).data;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  if (!q || !q.rule || ruleIsStale(q)) return { q, items: null };
+  // Leitura direta: essPowerKw negativo = carregando. Aqui positivo = carregando.
+  const kw = sl && sl.ok && sl.ageMs < SL_FRESH_MS && typeof sl.essPowerKw === "number" ? -sl.essPowerKw : null;
+  return { q, items: controllerNext(q.rule, { now: new Date(now), batteryKw: kw, kwhPerPct: kwhPerPctFor(slug) }) };
+}
+
+const TONE: Record<NextAction["tone"], string> = { ok: "#3fb68b", idle: "#8a94a3", warn: "#e0a42e" };
+
+/** "O que o controlador vai fazer": uma linha por carga. Mesmo texto em todas as telas. */
+export function ControllerNext({ slug, title = true, className, style }: {
+  slug: string; title?: boolean; className?: string; style?: CSSProperties;
+}) {
+  const { q, items } = useControllerNext(slug);
+  if (q == null) return null;
+  const hasEta = items?.some((a) => a.text.includes("ritmo atual"));
+  return (
+    <section className={className} style={{ display: "grid", gap: 6, fontSize: 13, lineHeight: 1.45, ...style }} aria-label="Próxima ação do controlador">
+      {title && <strong style={{ fontSize: 13 }}>O que o controlador da usina vai fazer</strong>}
+      {!items && (
+        <p style={{ margin: 0, color: TONE.warn }}>
+          {q.rule ? `Sem leitura recente do controlador (última às ${hhmm(q.readAt)}).` : `Sem leitura do controlador (${q.err ?? "sem resposta"}).`}{" "}
+          A tela não mostra outra regra no lugar.
+        </p>
+      )}
+      {items?.map((a) => (
+        <p key={a.key + a.label} style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: 8, alignItems: "baseline" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
+            <i aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: TONE[a.tone], display: "inline-block" }} />
+            {a.label}
+          </span>
+          <span>{a.text}</span>
+        </p>
+      ))}
+      {hasEta && <p style={{ margin: 0, opacity: 0.7, fontSize: 12 }}>Horários com "ritmo atual" são estimativas pela potência da bateria agora; nuvem e sol mudam o ritmo.</p>}
+    </section>
+  );
+}

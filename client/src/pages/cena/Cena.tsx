@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useRoute } from "wouter";
 import { trpc } from "@/lib/trpc";
 import DcView from "./DcView";
+import { useControllerNext } from "@/components/controle/ControllerRule";
 import { buildCena, type InvData, type PlantData, type Sel, type UiState } from "./cena-vals";
 import mobileSrc from "./cena.dc.html?raw";
 import monitorSrc from "./cena-monitor.dc.html?raw";
@@ -110,6 +111,7 @@ export default function Cena() {
   const tele = trpc.telemetry.site.useQuery({ slug }, { refetchInterval: 60_000, retry: false }).data;
   const sl = trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
   const wave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
+  const { q: ruleQ, items: next } = useControllerNext(slug);
   const alarms = (trpc.bess.alarms.useQuery({ slug }, { refetchInterval: 60_000 }).data ?? []).filter((a) => a.active);
   const actions = trpc.bess.getActions.useQuery({ slug, limit: 2 }, { refetchInterval: 60_000 }).data ?? [];
   const hist = trpc.bess.energyHistory.useQuery({ slug, days: 1 }, { refetchInterval: 5 * 60_000 }).data;
@@ -158,10 +160,16 @@ export default function Cena() {
     const desc = first ? String(first.description ?? first.type ?? "") : "";
     const cam = (cams as Array<{ slug: string; cameras: Array<{ id: number }> }>).find((c) => c.slug === slug)?.cameras[0];
     const plural = pumpCount > 1;
+    // Planta com controlador: só a regra dele, e só com leitura recente (next != null).
+    const rule = next ? ruleQ?.rule ?? null : null;
     return {
       slug, name: plantName(status.site.name), fresh, readAt: fresh ? new Date(sl!.readAt) : status.state.lastTelemetryAt ? new Date(status.state.lastTelemetryAt) : null,
-      soc, socs, units: Math.max(1, ess.length || 1), floor: status.config.socMinDesliga, religa: status.config.socMinReliga,
-      win: `${status.config.horarioLiberacao} às ${status.config.horarioCorte}`, mode: status.config.controlMode,
+      soc, socs, units: Math.max(1, ess.length || 1), floor: rule ? rule.pumps.off : status.config.socMinDesliga, religa: rule ? rule.pumps.on : status.config.socMinReliga,
+      win: rule ? `${rule.pumps.from} às ${rule.pumps.to}` : `${status.config.horarioLiberacao} às ${status.config.horarioCorte}`,
+      mode: rule ? (rule.mode === "manual" ? "MANUAL" : "AUTO") : status.config.controlMode,
+      ruleText: !ruleQ ? null : !rule || !next ? "Sem leitura recente do controlador da usina. A tela não mostra outra regra no lugar." : next.map((a) => `${a.label}: ${a.text}`).join(" "),
+      pumpsNext: next?.find((a) => a.key === "pumps")?.text ?? null,
+      ruleMissing: !!ruleQ && !rule,
       pv, bat, load, busV, busHz,
       genKwh: sum(invDev, "day_cap"), peakKw: peaks.length ? Math.max(...peaks) : null,
       soh: sohs.length ? sohs.map((v) => Math.round(v) + "%").join(" e ") : null,
@@ -170,7 +178,7 @@ export default function Cena() {
       bomba: {
         name: cfg.bomba.name, many: cfg.bomba.sys && plural, n: cfg.bomba.sys ? pumpCount : 1,
         cv: cfg.bomba.sys ? `${plural ? pumpCount + " × " : ""}${status.site.pumpPowerCv ?? 30} CV` : "100 CV",
-        sys: cfg.bomba.sys, on: pumpOn, kw: pumpOn ? load : null, relay, contactor: k1, todaySec: cfg.bomba.sys ? status.state.pumpOnSecondsToday ?? null : null,
+        sys: cfg.bomba.sys, on: pumpOn, kw: pumpOn ? load : null, relay, contactor: k1, todaySec: cfg.bomba.sys && !ruleQ ? status.state.pumpOnSecondsToday ?? null : null,
       },
       rede: { name: cfg.rede.name, desc: cfg.rede.desc, measured: cfg.rede.measured, on: redeOn, kw: redeOn && cfg.rede.measured ? load : null, k: cfg.rede.k, note: cfg.rede.note, contactor: redeK },
       loggerOk: fresh,
@@ -183,7 +191,7 @@ export default function Cena() {
       camSrc: cam ? `/api/camera/${cam.id}/frame.jpg` : "/sinotico/sem-camera.svg",
       camHref: cam ? `/cameras/${cam.id}` : "/cameras",
     };
-  }, [slug, status, tele, sl, wave, alarms, actions, hist, cams]);
+  }, [slug, status, tele, sl, wave, ruleQ, next, alarms, actions, hist, cams]);
 
   const plants = useMemo(() => sites.filter((x) => x.slug === "barragem" || x.slug === "piscinao").sort((a, b) => (a.slug === "barragem" ? -1 : b.slug === "barragem" ? 1 : 0)).map((x) => ({
     slug: x.slug, name: plantName(x.name), soc: x.slug === slug && data ? data.soc : nn(x.currentSoc), warn: (x.activeAlarms ?? 0) > 0,

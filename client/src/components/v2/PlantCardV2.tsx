@@ -20,6 +20,7 @@ import type { LoadHealth } from "./motor-presets/shared";
 import { ZoneBar } from "./ZoneBar";
 import { PumpStatus } from "./PumpStatus";
 import { useServerClock } from "@/hooks/useServerClock";
+import { ControllerNext, ruleIsStale, useControllerRule } from "@/components/controle/ControllerRule";
 
 function CardClock() {
   const { date, time } = useServerClock();
@@ -92,6 +93,8 @@ export function PlantCardV2({ slug, hideExpandButton = false }: { slug: string; 
     setActiveSlug(next);
   };
 
+  // Planta onde o controlador da usina comanda: a regra e a próxima ação vêm dele, não do bess_config.
+  const ruleQ = useControllerRule(activeSlug).data;
   const [confirmOpen, setConfirmOpen] = useState<null | "ON" | "OFF">(null);
   const [configOpen, setConfigOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -167,13 +170,14 @@ export function PlantCardV2({ slug, hideExpandButton = false }: { slug: string; 
   const isOn = s.derived.pumpState === "ON";
   const noHardware = !s.site.mqttTopic;
   const cooldownActive = s.derived.cooldownRemainingMs > 0;
-  const inBlackout = soc !== null && soc <= s.config.socBlackout;
+  const ruled = ruleQ != null;
+  const ctl = ruleQ && !ruleIsStale(ruleQ) ? ruleQ.rule : null;
+  // O desligamento por "blackout" do painel não age onde o controlador da usina comanda.
+  const inBlackout = !ruled && soc !== null && soc <= s.config.socBlackout;
 
-  const zones = {
-    blackout: s.config.socBlackout,
-    desliga: s.config.socMinDesliga,
-    religa: s.config.socMinReliga,
-  };
+  const zones = ruled
+    ? { blackout: 0, desliga: ctl?.pumps.off ?? 0, religa: ctl?.pumps.on ?? 0 }
+    : { blackout: s.config.socBlackout, desliga: s.config.socMinDesliga, religa: s.config.socMinReliga };
 
   const bgUrl = (s.site as { backgroundUrl?: string | null }).backgroundUrl ?? null;
   const bgIsVideo = bgUrl ? /\.(mp4|webm)$/i.test(bgUrl) : false;
@@ -304,7 +308,7 @@ export function PlantCardV2({ slug, hideExpandButton = false }: { slug: string; 
             )}
             {/* Botão AUTO/MANUAL — só aparece quando há automação (mqttTopic).
                 Sites read-only não têm nada pra alternar entre auto/manual. */}
-            {s.site.mqttTopic && (
+            {s.site.mqttTopic && !ruled && (
               <div className="ml-2">
                 {isAdmin ? (
                   <ModeToggle slug={activeSlug} mode={s.config.controlMode as "AUTO" | "MANUAL"} />
@@ -350,8 +354,12 @@ export function PlantCardV2({ slug, hideExpandButton = false }: { slug: string; 
 
           {/* Zones + decisão ocupam toda a largura abaixo */}
           <div className="w-full space-y-2.5">
-            <ZoneBar soc={socForDisplay} zones={zones} />
-            {s.site.mqttTopic && <DecisionPanel s={s} />}
+            {ruled
+              ? <ControllerNext slug={activeSlug} className="rounded-md border border-white/10 bg-black/20 px-3 py-2.5" />
+              : <>
+                  <ZoneBar soc={socForDisplay} zones={zones} />
+                  {s.site.mqttTopic && <DecisionPanel s={s} />}
+                </>}
           </div>
         </div>
 
@@ -363,7 +371,7 @@ export function PlantCardV2({ slug, hideExpandButton = false }: { slug: string; 
         {/* Pump — só aparece quando há automação (mqttTopic). Sites read-only
             não têm hardware pra ligar/desligar; sem o bloco o layout fecha
             naturalmente (sem espaço vago). */}
-        {s.site.mqttTopic && (
+        {s.site.mqttTopic && !ruled && (
           <div className="border-t border-white/5 pt-3">
             <PumpStatus
               pumpState={s.derived.pumpState as "ON" | "OFF" | "UNKNOWN"}

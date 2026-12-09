@@ -24,6 +24,7 @@ import { getCameraStreamer, isCameraStreamingEnabled } from "../camera-stream";
 import { listCameras } from "../camera-store";
 import { startSmartloggerLive } from "../smartlogger-live";
 import { startWaveshareLive, sweepWaveshareAlarms, isWaveshareLiveEnabled } from "../waveshare-live";
+import { startControllerRuleLive } from "../controller-rule";
 
 function getStorageRoot(): string {
   const override = process.env.STORAGE_DIR;
@@ -199,6 +200,9 @@ async function startServer() {
     // SMARTLOGGER_LIVE=off desliga. Ver smartlogger-live.ts.
     startSmartloggerLive().catch((e) =>
       console.warn("[SmartloggerLive] falhou ao iniciar:", e instanceof Error ? e.message : e));
+    // Regra em uso no controlador da usina (Pi): só lê, para a tela não mostrar a
+    // faixa antiga do banco onde quem comanda é o Pi. Sem CONTROLLER_RULE_HOSTS não faz nada.
+    startControllerRuleLive();
     // SUPERVISÃO do relé Waveshare (braço atuador da bomba) — Fase 1 do Caminho 2.
     // Só leitura: estado do relé + retorno do contator para a tela e os alarmes
     // RELE_OFFLINE / DIVERGENCIA_RETORNO. Não comanda nada. WAVESHARE_LIVE=off desliga.

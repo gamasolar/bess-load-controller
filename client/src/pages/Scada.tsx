@@ -19,6 +19,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ConfigModalV2 } from "@/components/v2/ConfigModalV2";
+import { ControllerNext, ruleIsStale, ruleSentence, useControllerRule } from "@/components/controle/ControllerRule";
 import { HistoryModal, HistoryPanel } from "@/components/v2/HistoryModal";
 import { PumpStatsModal } from "@/components/v2/PumpStatsModal";
 import { DecisionPanel } from "@/components/v2/DecisionPanel";
@@ -160,6 +161,10 @@ export default function Scada() {
   const liveSL = trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
   // Estado ao vivo do relé Waveshare (controlador da bomba). null = planta sem relé supervisionado.
   const liveWave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
+  // Planta onde o controlador da usina comanda: limites e modo vêm dele (só com leitura recente), não do bess_config.
+  const ruleQ = useControllerRule(slug).data;
+  const ruled = ruleQ != null;
+  const ctl = ruleQ && !ruleIsStale(ruleQ) ? ruleQ.rule : null;
 
   const [view, setView] = useState<View>("Visão Geral");
   const [pumpOpen, setPumpOpen] = useState(false);
@@ -241,8 +246,14 @@ export default function Scada() {
   const freshness = status.isLoading ? "Carregando…" : status.error ? "Erro ao consultar o servidor" : noData ? "Sem leitura" : stale ? `Sem atualização ${ago(age)}` : `Atualizado ${ago(age)}`;
 
   const estimated = s?.derived.socSource === "ESTIMATED";
-  const inBlackout = soc != null && s != null && soc <= s.config.socBlackout;
-  const onToday = s?.state.pumpOnSecondsToday ?? null;
+  const inBlackout = !ruled && soc != null && s != null && soc <= s.config.socBlackout;
+  const onToday = ruled ? null : s?.state.pumpOnSecondsToday ?? null;
+  /** Abaixo disto a carga aparece como baixa: onde o controlador comanda, o "bombas param" dele. */
+  const lowAt = ruled ? ctl?.pumps.off ?? null : s?.config.socMinDesliga ?? null;
+  const isLow = soc != null && lowAt != null && soc <= lowAt;
+  const modeText = ruled
+    ? (ctl?.mode === "manual" ? "Bombas fora do automático" : ctl?.mode === "auto" ? "Automático (controlador)" : "Sem leitura do controlador")
+    : s?.config.controlMode === "AUTO" ? "Automático" : "Manual";
   const rainPct = weather && "available" in weather && weather.available && weather.hourly.length
     ? Math.max(...weather.hourly.slice(0, 6).map((h) => h.precipitationProbabilityPct ?? 0)) : null;
   const toggleFullscreen = () => {
@@ -426,7 +437,7 @@ export default function Scada() {
           <span className="tag-status" data-bad={!!invBad}>● {invStatus}</span>
         </button>
         <button type="button" className="equipment-tag bess-tag" onClick={() => setView("Equipamentos")}>
-          <span className="tag-title">BESS <span className="tag-soc" data-low={soc != null && s != null && soc <= s.config.socMinDesliga}>SOC {soc == null ? "--" : `${num(soc, 0)}%`}{estimated ? " est." : ""}</span><span className="tag-arrow">↗</span></span>
+          <span className="tag-title">BESS <span className="tag-soc" data-low={isLow}>SOC {soc == null ? "--" : `${num(soc, 0)}%`}{estimated ? " est." : ""}</span><span className="tag-arrow">↗</span></span>
           <span className="tag-reading"><strong>{reading(battery == null ? null : Math.abs(battery))} <span>kW</span></strong><small>{!live ? "Sem leitura" : charging ? "Carregando" : discharging ? "Descarregando" : "Em espera"}</small></span>
         </button>
         <button type="button" className="equipment-tag pump-tag" onClick={() => setPumpOpen(true)}>
@@ -450,7 +461,7 @@ export default function Scada() {
         <span className="cabinet">▥</span>
         <span><span>Automação da bomba</span>
           <strong className={!hasAutomation ? undefined : automationOnline ? "sc-green" : "red"}>{!hasAutomation ? "NÃO INSTALADA" : automationOnline ? "● ONLINE" : "⊗ OFFLINE"}</strong>
-          <small>{!hasAutomation ? "Bomba operada no local" : automationOnline ? `Modo ${s?.config.controlMode === "AUTO" ? "automático" : "manual"}` : "Sem comunicação"}</small></span>
+          <small>{!hasAutomation ? "Bomba operada no local" : automationOnline ? (ruled ? modeText : `Modo ${s?.config.controlMode === "AUTO" ? "automático" : "manual"}`) : "Sem comunicação"}</small></span>
       </button>
 
 
@@ -483,13 +494,15 @@ export default function Scada() {
           <div className="soc-content">
             <div className="gauge">
               <svg viewBox="0 0 160 160"><circle cx="80" cy="80" r="64" fill="none" stroke="#102633" strokeWidth="14" />
-                {soc != null && <circle cx="80" cy="80" r="64" fill="none" stroke={s && soc <= s.config.socMinDesliga ? "#ff4f58" : "#5cc6c0"} strokeWidth="14" strokeLinecap="round" strokeDasharray={`${(Math.max(1, soc) / 100) * 402.12} 402.12`} transform="rotate(-90 80 80)" />}
+                {soc != null && <circle cx="80" cy="80" r="64" fill="none" stroke={isLow ? "#ff4f58" : "#5cc6c0"} strokeWidth="14" strokeLinecap="round" strokeDasharray={`${(Math.max(1, soc) / 100) * 402.12} 402.12`} transform="rotate(-90 80 80)" />}
               </svg>
-              <div><strong>{soc == null ? "--" : `${num(soc, 0)}%`}</strong><span className={s && soc != null && soc <= s.config.socMinDesliga ? "red" : undefined}>{soc == null ? "Sem leitura" : estimated ? "Estimado" : s && soc <= s.config.socMinDesliga ? "Baixo" : stale ? "Desatualizado" : "Normal"}</span></div>
+              <div><strong>{soc == null ? "--" : `${num(soc, 0)}%`}</strong><span className={isLow ? "red" : undefined}>{soc == null ? "Sem leitura" : estimated ? "Estimado" : isLow ? "Baixo" : stale ? "Desatualizado" : "Normal"}</span></div>
             </div>
             <dl>
               <div><dt>{slAutonomy != null ? "Autonomia (medida)" : "Energia disponível (est.)"}</dt><dd>{slAutonomy != null ? `${num(slAutonomy, 0)} kWh` : soc == null ? "-- kWh" : `${num((soc / 100) * usableKwh, 0)} kWh`}</dd></div>
-              <div><dt>Blackout / desliga / religa</dt><dd>{s ? `${s.config.socBlackout}% / ${s.config.socMinDesliga}% / ${s.config.socMinReliga}%` : "--"}</dd></div>
+              {ruled
+                ? <div><dt>Bombas ligam / param</dt><dd>{ctl ? `${ctl.pumps.on}% / ${ctl.pumps.off}%` : "sem leitura do controlador"}</dd></div>
+                : <div><dt>Blackout / desliga / religa</dt><dd>{s ? `${s.config.socBlackout}% / ${s.config.socMinDesliga}% / ${s.config.socMinReliga}%` : "--"}</dd></div>}
               <div><dt>Ciclos da bateria (est.)</dt><dd>{cycles?.since ? `${num(cycles.cycles, 0)} / ${num(cycles.warrantyCycles, 0)}` : "--"}</dd></div>
             </dl>
           </div>
@@ -505,7 +518,7 @@ export default function Scada() {
           {batteries.map((d) => <div key={d.id} className="device"><span><IconBattery size={24} /></span><div><small>{titles.get(d.id)}</small><strong>{reading(pointValue(d, "battery_soc"), 0)}%</strong><small>{ago(d.ageSeconds)}</small></div></div>)}
           {inverters.map((d) => <div key={d.id} className="device"><span><IconInverter size={24} /></span><div><small>{titles.get(d.id)}</small><strong className={/falha|parado/i.test(d.summary.status ?? "") ? "red" : undefined}>{reading(pointValue(d, "active_power"))} kW</strong><small>{(d.summary.status ?? "sem estado").slice(0, 26)}</small></div></div>)}
           <div className="device"><span>☁</span><div><small>FusionSolar</small><strong className={live ? "sc-green" : "red"}>{live ? "Online" : "Sem leitura"}</strong><small>{ago(age)}</small></div></div>
-          <div className="device"><span>▥</span><div><small>Automação</small><strong className={!hasAutomation ? undefined : automationOnline ? "sc-green" : "red"}>{!hasAutomation ? "Não instalada" : automationOnline ? "Online" : "Offline"}</strong><small>{hasAutomation ? (s?.config.controlMode === "AUTO" ? "Automático" : "Manual") : "—"}</small></div></div>
+          <div className="device"><span>▥</span><div><small>Automação</small><strong className={!hasAutomation ? undefined : automationOnline ? "sc-green" : "red"}>{!hasAutomation ? "Não instalada" : automationOnline ? "Online" : "Offline"}</strong><small>{hasAutomation ? modeText : "—"}</small></div></div>
         </div>
         <div className="glass cycles">
           <small>Ciclos (estimativa)</small>
@@ -616,19 +629,27 @@ export default function Scada() {
             <dl className="sc-rows">
               <div><dt>Estado real</dt><dd data-tone={hasAutomation ? health.tone : "idle"}>{hasAutomation ? health.text : "Bomba operada no local, sem automação"}</dd></div>
               <div><dt>Consumo medido</dt><dd>{reading(load)} kW</dd></div>
-              <div><dt>Último comando</dt><dd>{s.state.loadStatus === "on" ? "Ligar" : "Desligar"}</dd></div>
-              <div><dt>Controlador</dt><dd data-tone={automationOnline ? "ok" : "bad"}>{!hasAutomation ? "Não instalado" : hasWave ? (waveOk ? "Relé Waveshare — online" : "Relé Waveshare — sem resposta") : automationOnline ? "Online" : "Sem comunicação"}</dd></div>
+              {!ruled && <div><dt>Último comando</dt><dd>{s.state.loadStatus === "on" ? "Ligar" : "Desligar"}</dd></div>}
+              <div><dt>Controlador</dt><dd data-tone={automationOnline ? "ok" : "bad"}>{!hasAutomation ? "Não instalado" : hasWave ? (waveOk ? "Relé da bomba — online" : "Relé da bomba — sem resposta") : automationOnline ? "Online" : "Sem comunicação"}</dd></div>
               {hasWave && <div><dt>Relé da bomba</dt><dd data-tone={relayClosed ? "ok" : "idle"}>{relayClosed ? "fechado (ligar)" : "aberto (desligar)"}</dd></div>}
               {hasWave && <div><dt>Retorno do contator</dt><dd data-tone={contactorConfirmed === false ? "bad" : contactorConfirmed ? "ok" : "idle"}>{contactorConfirmed === null ? "não cabeado" : contactorConfirmed ? "confirma" : "não confirma"}</dd></div>}
-              <div><dt>Modo</dt><dd>{s.config.controlMode === "AUTO" ? "Automático" : "Manual"}</dd></div>
+              <div><dt>Modo</dt><dd>{modeText}</dd></div>
               {onToday != null && <div><dt>Ligada hoje</dt><dd>{Math.floor(onToday / 3600)} h {Math.round((onToday % 3600) / 60)} min</dd></div>}
-              {s.derived.cooldownRemainingMs > 0 && <div><dt>Cooldown</dt><dd data-tone="warn">próxima ação liberada em {Math.ceil(s.derived.cooldownRemainingMs / 60000)} min</dd></div>}
-              <div><dt>Faixa configurada</dt><dd>desliga em {s.config.socMinDesliga}% · religa em {s.config.socMinReliga}%</dd></div>
+              {!ruled && s.derived.cooldownRemainingMs > 0 && <div><dt>Cooldown</dt><dd data-tone="warn">próxima ação liberada em {Math.ceil(s.derived.cooldownRemainingMs / 60000)} min</dd></div>}
+              {ruled
+                ? <div><dt>Regra do controlador</dt><dd>{ctl ? ruleSentence(ctl) : "sem leitura recente"}</dd></div>
+                : <div><dt>Faixa configurada</dt><dd>desliga em {s.config.socMinDesliga}% · religa em {s.config.socMinReliga}%</dd></div>}
             </dl>
-            {hasAutomation && <div className="sc-decision"><DecisionPanel s={s} /></div>}
-            {hasWave && <p className="sc-note">A bomba é comandada pelo Pi na planta (relé Waveshare). O comando pelo dashboard entra na Fase 2, depois de teste.</p>}
+            {ruled
+              ? <div className="sc-decision"><ControllerNext slug={slug} /></div>
+              : hasAutomation && <div className="sc-decision"><DecisionPanel s={s} /></div>}
+            {hasWave && <p className="sc-note">A bomba é comandada pelo controlador na planta (relé). O comando pelo dashboard entra na Fase 2, depois de teste.</p>}
             {!hasWave && hasAutomation && !automationOnline && <p className="sc-warn">Automação sem comunicação: um comando enviado agora não chega à bomba.</p>}
-            {isAdmin ? (
+            {isAdmin && ruled ? (
+              <div className="sc-actions">
+                <button type="button" className="outline" onClick={() => setConfigOpen(true)}>Configurar leitura</button>
+              </div>
+            ) : isAdmin ? (
               <div className="sc-actions">
                 <button type="button" className="outline" disabled={!canCommand || command.isPending} onClick={() => setConfirm("ON")}>Ligar bomba</button>
                 <button type="button" className="outline" disabled={!canCommand || command.isPending} onClick={() => setConfirm("OFF")}>Desligar bomba</button>

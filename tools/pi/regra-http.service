@@ -1,0 +1,17 @@
+[Unit]
+Description=Informa ao painel a regra em uso pela guarda (só leitura, porta 8091)
+After=network-online.target
+
+[Service]
+Environment=TZ=America/Sao_Paulo
+ExecStart=/usr/bin/python3 /opt/bess/regra-http.py
+User=gama
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

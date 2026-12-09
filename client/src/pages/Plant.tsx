@@ -1,3 +1,4 @@
+import { ControllerNext, ControllerRuleCard, ruleIsStale, useControllerRule } from "@/components/controle/ControllerRule";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useRoute } from "wouter";
 import { Area, CartesianGrid, ComposedChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -601,6 +602,7 @@ function Controle({ slug }: { slug: string }) {
   const utils = trpc.useUtils();
   const status = trpc.bess.getSiteStatus.useQuery({ slug }, { enabled: !!slug, refetchInterval: 30_000 });
   const liveWave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
+  const ruleQ = useControllerRule(slug).data;
   const cams = trpc.camera.list.useQuery(undefined, { refetchInterval: 60_000 }).data ?? [];
   const siteCams = (cams as Array<{ slug: string; cameras: Array<{ id: number; name: string }> }>).find((x) => x.slug === slug)?.cameras ?? [];
   const actions = trpc.bess.getActions.useQuery({ slug, limit: 25 }, { enabled: !!slug, refetchInterval: 60_000 }).data ?? [];
@@ -624,6 +626,7 @@ function Controle({ slug }: { slug: string }) {
   const canCommand = !hasWave && sonoffOnline;
   const mode = s.config.controlMode;
   const pumpState = s.derived.pumpState;
+  const ctl = ruleQ?.rule ?? null;
   const dirty = !!lim && (lim.off !== s.config.socMinDesliga || lim.on !== s.config.socMinReliga || lim.cd !== (s.config.cooldownAcao ?? 5));
   const limErr = lim && lim.on - lim.off < 3 ? "A religa precisa ficar ao menos 3 pontos acima da desliga." : null;
 
@@ -633,21 +636,30 @@ function Controle({ slug }: { slug: string }) {
         <h3>Operação da bomba</h3>
         <p className="pc-sub">
           Controlador <b data-tone={automationOnline ? "ok" : "bad"}>{!hasAutomation ? "não instalado" : hasWave ? (waveOk ? "relé online" : "relé sem resposta") : automationOnline ? "online" : "sem comunicação"}</b>
-          {" · "}Modo <b>{mode === "AUTO" ? "automático" : "manual"}</b>
-          {pumpState && <> · Bomba <b data-tone={pumpState === "ON" ? "ok" : "idle"}>{pumpState === "ON" ? "ligada" : pumpState === "OFF" ? "desligada" : "—"}</b></>}
+          {ruleQ ? <>
+            {" · "}Modo <b>{ctl?.mode === "manual" ? "bombas fora do automático" : ctl?.mode === "auto" ? "automático" : "sem leitura"}</b>
+            {" · "}Bombas <b data-tone={ctl?.state.pumps === "ON" ? "ok" : "idle"}>{ctl?.state.pumps === "ON" ? "ligadas" : ctl?.state.pumps === "OFF" ? "desligadas" : "—"}</b>
+            {ctl?.wells && <>{" · "}Poços <b data-tone={ctl.state.wells === "ON" ? "ok" : "idle"}>{ctl.state.wells === "ON" ? "ligados" : ctl.state.wells === "OFF" ? "desligados" : "—"}</b></>}
+          </> : <>
+            {" · "}Modo <b>{mode === "AUTO" ? "automático" : "manual"}</b>
+            {pumpState && <> · Bomba <b data-tone={pumpState === "ON" ? "ok" : "idle"}>{pumpState === "ON" ? "ligada" : pumpState === "OFF" ? "desligada" : "—"}</b></>}
+          </>}
         </p>
-        <div className="pc-actions">
+        {!ruleQ && <div className="pc-actions">
           <button type="button" className="pc-btn pc-on" disabled={!canCommand || command.isPending} onClick={() => command.mutate({ slug, action: "on" })}>Ligar bomba</button>
           <button type="button" className="pc-btn pc-off" disabled={!canCommand || command.isPending} onClick={() => command.mutate({ slug, action: "off" })}>Desligar</button>
           <button type="button" className="pc-btn pc-ghost" disabled={setMode.isPending} onClick={() => setMode.mutate({ slug, mode: mode === "AUTO" ? "MANUAL" : "AUTO" })}>Mudar para {mode === "AUTO" ? "manual" : "automático"}</button>
-        </div>
-        {hasWave
+        </div>}
+        {ruleQ
+          ? <p className="pc-note">Quem liga e desliga é o controlador na planta, pela regra abaixo. Ligar, desligar e trocar o modo pelo painel entram na Fase 2.</p>
+          : hasWave
           ? <p className="pc-note">A bomba é comandada pelo controlador na planta (relé). O comando pelo dashboard entra na Fase 2, depois do teste em campo.</p>
           : !hasAutomation ? <p className="pc-note">Bomba operada no local; sem automação cadastrada.</p>
           : !automationOnline ? <p className="pc-note pc-warn">Automação sem comunicação: um comando enviado agora não chega à bomba.</p>
           : null}
       </section>
 
+      {ruleQ ? <ControllerRuleCard slug={slug} q={ruleQ} soc={s.derived.soc ?? s.state.currentSoc ?? null} kind="pc" /> : (
       <section className="pc-card">
         <h3>Limites de operação</h3>
         {lim && (
@@ -666,6 +678,7 @@ function Controle({ slug }: { slug: string }) {
           </>
         )}
       </section>
+      )}
 
       {siteCams.length > 0 && (
         <section className="pc-card">
@@ -683,7 +696,8 @@ function Controle({ slug }: { slug: string }) {
       )}
 
       <section className="pc-card">
-        <h3>Histórico de ações</h3>
+        <h3>{ruleQ ? "Histórico de ações do painel" : "Histórico de ações"}</h3>
+        {ruleQ && <p className="pc-note">As manobras feitas pelo controlador da planta ainda não aparecem nesta lista.</p>}
         {actions.length === 0
           ? <p className="plant-note">Nenhuma ação registrada ainda.</p>
           : (
@@ -710,6 +724,7 @@ export default function Plant() {
   const { data: sites } = trpc.bess.sites.useQuery(undefined, { staleTime: 5 * 60_000 });
   const status = trpc.bess.getSiteStatus.useQuery({ slug }, { enabled: !!slug, refetchInterval: 30_000 });
   const telemetry = trpc.telemetry.site.useQuery({ slug }, { enabled: !!slug, refetchInterval: 30_000, retry: false });
+  const ruleMain = useControllerRule(slug).data;
 
   const lastRound = useRef<{ slug: string; battery: number; pv: number; load: number; byBattery: Record<number, number | null> } | null>(null);
   const [tab, setTab] = useState<TabId>("agora");
@@ -778,10 +793,12 @@ export default function Plant() {
   const isVideo = !!media && /\.(mp4|webm)$/i.test(media);
   const lightVideo = isVideo ? media!.replace(/\.(mp4|webm)$/i, ".hero.mp4") : null;
   const poster = isVideo ? media!.replace(/\.(mp4|webm)$/i, ".hero.jpg") : null;
-  const marks = s ? [
-    { kind: "on" as const, at: s.config.socMinReliga, label: "religa" },
-    { kind: "off" as const, at: s.config.socMinDesliga, label: "desliga" },
-    ...(s.config.socBlackout != null && s.config.socMinDesliga - s.config.socBlackout >= 6
+  // Planta com controlador: só a regra lida dele, e só se a leitura for recente. Sem ela, nenhuma marca.
+  const ctlRule = ruleMain && !ruleIsStale(ruleMain) ? ruleMain.rule : null;
+  const marks = s && ruleMain && !ctlRule ? [] : s ? [
+    { kind: "on" as const, at: ctlRule ? ctlRule.pumps.on : s.config.socMinReliga, label: ctlRule ? "bombas ligam" : "religa" },
+    { kind: "off" as const, at: ctlRule ? ctlRule.pumps.off : s.config.socMinDesliga, label: ctlRule ? "bombas param" : "desliga" },
+    ...(!ruleMain && s.config.socBlackout != null && s.config.socMinDesliga - s.config.socBlackout >= 6
       ? [{ kind: "blackout" as const, at: s.config.socBlackout, label: "limite" }] : []),
   ] : [];
 
@@ -795,8 +812,12 @@ export default function Plant() {
   // Padrão: cena em vetor. A versão com arte gerada fica em ?cena=arte.
   const Scene = new URLSearchParams(window.location.search).get("cena") === "arte" ? PlantSceneArt : PlantScene;
   const unit = (v: number | null, u: string, d = 1) => (v == null ? "—" : `${num(v, d)} ${u}`);
-  const pumpText = !s ? "—" : !s.state.sonoffOnline ? "automação sem comunicação" : s.derived.pumpState === "ON" ? "ligada" : s.derived.pumpState === "OFF" ? "desligada" : "estado desconhecido";
-  const onToday = s?.state.pumpOnSecondsToday ?? null;
+  const loadWord = (v: "ON" | "OFF" | null, g: "a" | "o") => (v === "ON" ? `ligad${g}s` : v === "OFF" ? `desligad${g}s` : "—");
+  const ctlText = !ruleMain ? null : !ctlRule ? "sem leitura do controlador"
+    : `bombas ${loadWord(ctlRule.state.pumps, "a")}${ctlRule.wells ? `, poços ${loadWord(ctlRule.state.wells, "o")}` : ""}`;
+  const pumpText = ctlText ?? (!s ? "—" : !s.state.sonoffOnline ? "automação sem comunicação" : s.derived.pumpState === "ON" ? "ligada" : s.derived.pumpState === "OFF" ? "desligada" : "estado desconhecido");
+  // Contagem do painel vem da era da automação antiga; onde o controlador da planta comanda ela não vale.
+  const onToday = ruleMain ? null : s?.state.pumpOnSecondsToday ?? null;
   const sceneDetails: Record<string, SceneDetail> = {
     solar: {
       title: "Geração solar",
@@ -811,7 +832,7 @@ export default function Plant() {
       title: "Consumo e bomba",
       rows: [
         ["Consumo agora", unit(load, "kW")],
-        ["Bomba", pumpText],
+        [ruleMain ? "Cargas" : "Bomba", pumpText],
         ...(onToday != null ? [["Ligada hoje", `${Math.floor(onToday / 3600)} h ${Math.round((onToday % 3600) / 60)} min`] as [string, string]] : []),
       ],
       tab: "historico", tabLabel: "Ver histórico",
@@ -917,7 +938,7 @@ export default function Plant() {
               };
             })}
             marks={marks}
-            pumpNote={!s ? "" : !s.state.sonoffOnline ? "automação sem comunicação" : s.derived.pumpState === "ON" ? "bomba ligada" : s.derived.pumpState === "OFF" ? "bomba desligada" : ""}
+            pumpNote={ctlText ?? (!s ? "" : !s.state.sonoffOnline ? "automação sem comunicação" : s.derived.pumpState === "ON" ? "bomba ligada" : s.derived.pumpState === "OFF" ? "bomba desligada" : "")}
             fmt={num}
             details={sceneDetails}
             onGo={(target) => {
@@ -928,13 +949,14 @@ export default function Plant() {
             }}
           />
           <div className="pe-stack">
+            <ControllerNext slug={slug} className="pe-card" style={{ padding: "14px 16px" }} />
             <EnergyChart slug={slug} />
             <BatteryCard
               units={batteries.length}
               soc={soc}
               load={load}
               sohs={batteries.map((b) => pointValue(b, "battery_soh")).filter((v): v is number => v != null)}
-              offAt={s?.config.socMinDesliga ?? null}
+              offAt={ruleMain ? ctlRule?.pumps.off ?? null : s?.config.socMinDesliga ?? null}
               cycles={cycles ?? undefined}
               onTech={() => { setTab("leituras"); window.scrollTo({ top: 0, behavior: "smooth" }); }}
             />

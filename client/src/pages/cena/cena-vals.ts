@@ -36,6 +36,12 @@ export interface PlantData {
   religa: number;
   win: string;
   mode: string;
+  /** Regra lida do controlador da usina (Pi). Quando presente, substitui a frase do bess_config. */
+  ruleText?: string | null;
+  /** Planta com controlador que informa a regra, mas sem leitura agora: não mostrar faixa nenhuma. */
+  ruleMissing?: boolean;
+  /** Próxima ação das bombas segundo o controlador (substitui o "faltam X pontos para desligar"). */
+  pumpsNext?: string | null;
   pv: number | null;
   /** + carrega, − descarrega */
   bat: number | null;
@@ -199,9 +205,9 @@ export function buildCena(d: PlantData, plants: PlantChip[], ui: UiState, set: (
     pumpSub: B.sys ? B.cv + (pOn ? ", " + kw(pk) : ", relé K1 " + (B.relay ?? "sem leitura")) : B.cv + ", só em campo",
     pumpSubShort: pOn ? B.cv + ", " + kw(pk) : B.cv, redeSubShort: R.name,
     whoWord: field ? "Em campo" : "Sistema", whoInk: field ? warnc : okc,
-    whoText: !B.sys ? "Só em campo, pelos operadores. O sistema não comanda." : d.mode === "AUTO" ? "Automático: desliga em " + d.floor + "%, religa em " + d.religa + "%, das " + d.win + "." : "Modo manual: o sistema não liga nem desliga sozinho.",
-    pumpRange: B.sys, pOffX: d.floor + "%", pOnX: d.religa + "%",
-    pumpRangeText: d.soc == null ? "Sem leitura da carga." : "Carga em " + socTxt + "%, faltam " + Math.max(0, Math.round(d.soc - d.floor)) + " pontos para desligar.",
+    whoText: !B.sys ? "Só em campo, pelos operadores. O sistema não comanda." : d.ruleText ? d.ruleText : d.mode === "AUTO" ? "Automático: desliga em " + d.floor + "%, religa em " + d.religa + "%, das " + d.win + "." : "Modo manual: o sistema não liga nem desliga sozinho.",
+    pumpRange: B.sys && !d.ruleMissing, pOffX: d.floor + "%", pOnX: d.religa + "%",
+    pumpRangeText: d.pumpsNext ? d.pumpsNext : d.soc == null ? "Sem leitura da carga." : "Carga em " + socTxt + "%, faltam " + Math.max(0, Math.round(d.soc - d.floor)) + " pontos para desligar.",
     pumpToday: duration(B.todaySec), today: duration(B.todaySec), pumpAmp: SEM, pumpKName: !B.sys ? "Comando" : B.contactor === "fechado" || B.contactor === "aberto" ? "Relé / contator" : "Relé K1", pumpK: B.sys ? (B.relay ?? "sem leitura") + (B.contactor === "fechado" || B.contactor === "aberto" ? " / " + B.contactor : "") : "em campo", pumpKwh: SEM,
     redeInk: rOn ? load2 : "var(--mut)", redeTitle: R.on == null ? R.name : rOn ? "Rede ligada" : "Rede desligada", redeSub: R.measured ? R.desc + (rOn ? ", " + kw(rk) : "") : R.desc + ", " + SEM,
     redeModeShow: false, isAuto: d.mode === "AUTO", isManual: d.mode !== "AUTO", autoBg: "transparent", autoInk: "var(--mut)", manBg: "transparent", manInk: "var(--mut)", setAuto: () => {}, setManual: () => {},

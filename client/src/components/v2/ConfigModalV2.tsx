@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
+import { useControllerRule } from "@/components/controle/ControllerRule";
 
 export type ConfigShape = {
   socMinDesliga: number;
@@ -75,6 +76,13 @@ export function AutomationConfigForm({
 }) {
   const [form, setForm] = useState<ConfigShape>(initial);
   const utils = trpc.useUtils();
+  // Onde o controlador da usina comanda, a faixa de carga, o intervalo entre ações e a janela do painel
+  // não ligam nem desligam nada. Some da tela para não parecer regra; fica só o que vale (leitura).
+  const ruled = useControllerRule(slug).data != null;
+  const groups = ruled
+    ? FIELD_GROUPS.filter((g) => g.title !== "Faixa de carga da bateria")
+        .map((g) => ({ ...g, fields: g.fields.filter((f) => f.k !== "cooldownAcao") }))
+    : FIELD_GROUPS;
 
   // Volta aos valores salvos só quando eles mudam de fato (a consulta de estado
   // se repete a cada 30 s e não pode apagar o que o operador está digitando).
@@ -101,7 +109,13 @@ export function AutomationConfigForm({
   return (
     <>
       <div className="space-y-4">
-        {FIELD_GROUPS.map((group) => (
+        {ruled && (
+          <p className="text-xs text-muted-foreground rounded-md border border-white/10 px-3 py-2">
+            Nesta planta quem liga e desliga as cargas é o controlador da usina. A regra dele aparece na tela da planta;
+            aqui ficam só os ajustes de leitura do painel.
+          </p>
+        )}
+        {groups.map((group) => (
           <div key={group.title} className="space-y-4">
             {showGroupTitles && <h3 className="text-sm font-semibold pt-2 border-t border-white/10 first:border-0">{group.title}</h3>}
             {group.fields.map(({ k, label, min, max, step, suffix, helpText }) => (
@@ -128,8 +142,8 @@ export function AutomationConfigForm({
           </div>
         ))}
 
-        {showGroupTitles && <h3 className="text-sm font-semibold pt-2 border-t border-white/10">Janela de operação</h3>}
-        <div className="grid grid-cols-2 items-center gap-3">
+        {!ruled && showGroupTitles && <h3 className="text-sm font-semibold pt-2 border-t border-white/10">Janela de operação</h3>}
+        {!ruled && <div className="grid grid-cols-2 items-center gap-3">
           <Label htmlFor={`${slug}-horarioLiberacao`}>Janela de operação</Label>
           <div className="flex items-center gap-2">
             <Input id={`${slug}-horarioLiberacao`} type="time" value={form.horarioLiberacao}
@@ -138,7 +152,7 @@ export function AutomationConfigForm({
             <Input type="time" value={form.horarioCorte}
               onChange={(e) => setField("horarioCorte", e.target.value)} className="font-mono" />
           </div>
-        </div>
+        </div>}
       </div>
       <div className="flex justify-end gap-2 pt-4">
         {onCancel
@@ -166,7 +180,7 @@ export function ConfigModalV2({
         <DialogHeader>
           <DialogTitle>Configuração — {slug}</DialogTitle>
           <DialogDescription>
-            Parâmetros do control-engine. Histerese mínima: 3 p.p. entre desliga e religa.
+            Parâmetros do controle pelo painel. Histerese mínima: 3 p.p. entre desliga e religa.
           </DialogDescription>
         </DialogHeader>
         <AutomationConfigForm slug={slug} initial={initial} resetKey={open} onSaved={() => onOpenChange(false)} onCancel={() => onOpenChange(false)} />

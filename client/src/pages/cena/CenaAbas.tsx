@@ -7,6 +7,7 @@
  *
  * Convenção do projeto: não citar a marca do equipamento de automação em texto visível.
  */
+import { ControllerRuleCard, ruleIsStale, useControllerRule } from "@/components/controle/ControllerRule";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -68,6 +69,7 @@ function Stepper({ value, min, max, unit, onChange, label }: { value: number; mi
 function Controle({ slug }: { slug: string }) {
   const utils = trpc.useUtils();
   const s = trpc.bess.getSiteStatus.useQuery({ slug }, { refetchInterval: 30_000 }).data;
+  const ruleQ = useControllerRule(slug).data;
   const wave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
   const actions = trpc.bess.getActions.useQuery({ slug, limit: 30 }, { refetchInterval: 60_000 }).data ?? [];
   const refresh = () => { utils.bess.getSiteStatus.invalidate({ slug }); utils.bess.getActions.invalidate({ slug }); };
@@ -98,6 +100,7 @@ function Controle({ slug }: { slug: string }) {
     : !(lim.from < lim.to) ? "O horário de início da janela precisa vir antes do fim."
     : null;
   const mode = cfg!.controlMode;
+  const ctlMode = ruleQ && !ruleIsStale(ruleQ) ? ruleQ.rule?.mode ?? null : null;
   const hasWave = !!wave;
   const live = soc == null ? "sem leitura" : soc <= lim.off ? "abaixo da desliga" : soc >= lim.on ? "acima da religa" : "entre desliga e religa";
   const summary = [
@@ -109,6 +112,7 @@ function Controle({ slug }: { slug: string }) {
 
   return (
     <div className="cx-cols">
+      {ruleQ ? <ControllerRuleCard slug={slug} q={ruleQ} soc={soc} kind="cx" /> : (
       <section className="cx-card" aria-labelledby="cx-lim">
         <header>
           <div>
@@ -166,6 +170,7 @@ function Controle({ slug }: { slug: string }) {
           </>
         )}
       </section>
+      )}
 
       <div className="cx-stack">
         <section className="cx-card" aria-labelledby="cx-mode">
@@ -173,21 +178,23 @@ function Controle({ slug }: { slug: string }) {
             <div>
               <h2 id="cx-mode" className="d">Modo de operação</h2>
               <p className="cx-sub">
-                {mode === "AUTO" ? "Automático: o sistema segue os limites de carga." : "Manual: o sistema não liga nem desliga pela faixa. A proteção da bateria continua valendo."}
+                {ruleQ
+                  ? (ctlMode === "manual" ? "Bombas fora do automático: o controlador da planta não liga as bombas." : ctlMode === "auto" ? "Automático: o controlador da planta segue a regra dele." : "Modo do controlador sem leitura.")
+                  : mode === "AUTO" ? "Automático: o sistema segue os limites de carga." : "Manual: o sistema não liga nem desliga pela faixa. A proteção da bateria continua valendo."}
               </p>
             </div>
           </header>
           <div className="cx-mode">
-            <div className="cx-seg" role="group" aria-label="Modo">
+            {!ruleQ && <div className="cx-seg" role="group" aria-label="Modo">
               {(["AUTO", "MANUAL"] as const).map((m) => (
                 <button key={m} type="button" aria-pressed={(askMode ?? mode) === m} onClick={() => setAskMode(m === mode ? null : m)}>{m === "AUTO" ? "Automático" : "Manual"}</button>
               ))}
-            </div>
+            </div>}
             <span className="cx-pill" data-tone={!hasWave ? "warn" : wave!.ok && wave!.ageMs < 30_000 ? "ok" : "warn"}>
               <i />{!hasWave ? "sem controlador cadastrado" : wave!.ok && wave!.ageMs < 30_000 ? "controlador respondendo" : "controlador sem resposta"}
             </span>
           </div>
-          {askMode && (
+          {askMode && !ruleQ && (
             <>
               <p className="cx-note">Passar para {askMode === "AUTO" ? "automático" : "manual"}?</p>
               <div className="cx-acts">
@@ -196,11 +203,13 @@ function Controle({ slug }: { slug: string }) {
               </div>
             </>
           )}
-          <p className="cx-note">Ligar e desligar a bomba pelo painel entra na Fase 2. Hoje o comando é do controlador na planta.</p>
+          <p className="cx-note">{ruleQ
+            ? "O modo é escolhido no controlador da planta. Trocar o modo, ligar e desligar pelo painel entram na Fase 2."
+            : "Ligar e desligar a bomba pelo painel entra na Fase 2. Hoje o comando é do controlador na planta."}</p>
         </section>
 
         <section className="cx-card" aria-labelledby="cx-log">
-          <header><div><h2 id="cx-log" className="d">O que o sistema fez</h2><p className="cx-sub">As últimas {actions.length} ações registradas.</p></div></header>
+          <header><div><h2 id="cx-log" className="d">{ruleQ ? "Ações registradas pelo painel" : "O que o sistema fez"}</h2><p className="cx-sub">{ruleQ ? "As manobras feitas pelo controlador da planta ainda não aparecem nesta lista." : `As últimas ${actions.length} ações registradas.`}</p></div></header>
           {actions.length === 0 ? <p className="cx-note">Nenhuma ação registrada ainda.</p> : (
             <ul className="cx-log">
               {actions.map((a) => (

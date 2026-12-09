@@ -4,6 +4,7 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { AutomationConfigForm } from "@/components/v2/ConfigModalV2";
+import { ControllerNext, useControllerRule } from "@/components/controle/ControllerRule";
 
 /**
  * Configurações → Automação: a mesma configuração do modal do cartão
@@ -27,6 +28,8 @@ export function AutomacaoTab() {
     onError: (e) => toast.error(e.message),
   });
 
+  const ruleQ = useControllerRule(slug).data;
+  const ruled = ruleQ != null;
   const hasAutomation = !!s?.site.mqttTopic;
   const online = !!s?.state.sonoffOnline && !!s?.state.mqttConnected;
 
@@ -44,6 +47,17 @@ export function AutomacaoTab() {
         <p className="text-sm text-muted-foreground">Carregando…</p>
       ) : (
         <>
+          {ruled ? (
+          <Card>
+            <CardContent className="p-5 space-y-3">
+              <h2 className="text-base font-semibold">Quem comanda as cargas</h2>
+              <p className="text-sm text-muted-foreground">
+                O controlador da usina, com a regra gravada nele. O modo e os limites são escolhidos lá; mudar pelo painel entra na Fase 2.
+              </p>
+              <ControllerNext slug={slug} title={false} />
+            </CardContent>
+          </Card>
+          ) : (
           <Card>
             <CardContent className="p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -67,14 +81,17 @@ export function AutomacaoTab() {
               </Button>
             </CardContent>
           </Card>
+          )}
 
           <Card>
             <CardContent className="p-5 max-w-2xl">
-              <h2 className="text-base font-semibold">Parâmetros da automação</h2>
-              <p className="text-sm text-muted-foreground mt-1 mb-4">
-                A bomba desliga quando o SOC chega ao limite de desliga e religa no limite de religa, dentro da janela.
-                Histerese mínima: 3 p.p. entre desliga e religa.
-              </p>
+              <h2 className="text-base font-semibold">{ruled ? "Leitura do painel" : "Parâmetros da automação"}</h2>
+              {!ruled && (
+                <p className="text-sm text-muted-foreground mt-1 mb-4">
+                  A bomba desliga quando o SOC chega ao limite de desliga e religa no limite de religa, dentro da janela.
+                  Histerese mínima: 3 p.p. entre desliga e religa.
+                </p>
+              )}
               <AutomationConfigForm slug={slug} initial={s.config} showGroupTitles />
             </CardContent>
           </Card>

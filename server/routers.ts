@@ -11,6 +11,7 @@ import { encerrar as encerrarNaCentral } from "./central";
 import { triggerSitePoll } from "./poll-scheduler";
 import { getLiveSnapshot } from "./smartlogger-live";
 import { getRelayLive, hasWaveshareController, redeAuxInput } from "./waveshare-live";
+import { getControllerRule, hasControllerRule } from "./controller-rule";
 import {
   getDb,
   getAllSites,
@@ -761,6 +762,19 @@ export const appRouter = router({
           inputs: snap.inputs,
           rede,
           protocolVersion: snap.protocolVersion,
+        };
+      }),
+    // Regra que o controlador da usina (Pi) está aplicando. Só leitura.
+    // null = planta sem controlador que informe a regra (a tela usa o bess_config).
+    controllerRule: protectedProcedure
+      .input(z.object({ slug: z.string() }))
+      .query(({ input }) => {
+        if (!hasControllerRule(input.slug)) return null;
+        const live = getControllerRule(input.slug);
+        return {
+          ok: live?.ok ?? false, err: live?.err ?? "ainda sem leitura",
+          readAt: live?.readAt ?? null, ageMs: live?.readAt ? Date.now() - live.readAt.getTime() : null,
+          rule: live?.rule ?? null,
         };
       }),
     // ── List all sites with summary status ──
