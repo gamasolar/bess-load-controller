@@ -26,6 +26,8 @@ export interface NextAction {
   state: "ON" | "OFF" | null;
   text: string;
   tone: "ok" | "idle" | "warn";
+  /** Ligada pelo botão do quadro, fora do controlador. */
+  panel?: boolean;
 }
 
 export interface NextInput {
@@ -34,6 +36,8 @@ export interface NextInput {
   batteryKw: number | null;
   /** kWh por ponto de SOC da planta. */
   kwhPerPct: number;
+  /** Carga ligada pelo botão do quadro: contator fechado com o relé do controlador aberto. */
+  panel?: { pumps?: boolean; wells?: boolean };
 }
 
 /** Energia CA por 1% de SOC numa LUNA2000-215 (docs/engenharia/ENERGIA-CA-ENTREGUE-LUNA2000-215.md). */
@@ -131,15 +135,30 @@ function explain(
 const PUMPS = { art: "as", g: "a", noun: "bombas" };
 const WELLS = { art: "os", g: "o", noun: "poços" };
 
+/** Carga rodando por fora do controlador: a guarda não a desliga em limite nenhum. */
+function byPanel(name: { art: string; g: string; noun: string }, soc: number | null, floor: number, inp: NextInput): Pick<NextAction, "text" | "tone" | "panel"> {
+  const eta = soc == null ? null : etaTo(soc, floor, inp);
+  return {
+    tone: "warn", panel: true,
+    text: `Ligad${name.g}s no quadro, fora do controlador: nada ${name.g === "a" ? "as" : "os"} desliga pela bateria.`
+      + (eta != null ? ` No ritmo atual a bateria chega a ${pct(floor)} por volta de ${clock(eta)}.` : soc != null ? ` Bateria em ${pct(soc)}.` : ""),
+  };
+}
+
 export function controllerNext(r: NextRule, inp: NextInput): NextAction[] {
   if (!r.running) {
-    return [{ key: "pumps", label: "Controlador", state: null, tone: "warn",
+    const out: NextAction[] = [{ key: "pumps", label: "Controlador", state: null, tone: "warn",
       text: "O programa de controle no Pi está parado: nenhuma carga liga até ele voltar." }];
+    if (inp.panel?.pumps) out.push({ key: "pumps", label: "Bombas", state: "ON", ...byPanel(PUMPS, r.state.soc, r.pumps.off, inp) });
+    if (inp.panel?.wells) out.push({ key: "wells", label: "Poços", state: "ON", ...byPanel(WELLS, r.state.soc, r.pumps.off, inp) });
+    return out;
   }
   const soc = r.state.soc;
   const out: NextAction[] = [];
 
-  if (r.mode === "manual") {
+  if (inp.panel?.pumps) {
+    out.push({ key: "pumps", label: "Bombas", state: "ON", ...byPanel(PUMPS, soc, r.pumps.off, inp) });
+  } else if (r.mode === "manual") {
     out.push({ key: "pumps", label: "Bombas", state: r.state.pumps, tone: "warn",
       text: "Fora do automático: o controlador não liga as bombas. Elas só rodam se ligadas no quadro." });
   } else if (r.mode === "auto") {
@@ -154,8 +173,9 @@ export function controllerNext(r: NextRule, inp: NextInput): NextAction[] {
     const w = r.mode === "manual"
       ? { on: r.wells.on, off: r.wells.offManual, from: "00:00", to: "24:00", minGapMin: r.wells.minGapMin, maxStarts: r.wells.maxStarts }
       : { ...r.wells };
-    out.push({ key: "wells", label: "Poços", state: r.state.wells,
-      ...(r.mode == null
+    out.push({ key: "wells", label: "Poços", state: inp.panel?.wells ? "ON" : r.state.wells,
+      ...(inp.panel?.wells ? byPanel(WELLS, soc, r.pumps.off, inp)
+        : r.mode == null
         ? { text: "Modo do controlador sem leitura.", tone: "warn" as const }
         : explain(WELLS, w, r.state.wells, soc, r.state.wellsLastChangeAt, r.state.wellsStartsToday, inp)) });
   }

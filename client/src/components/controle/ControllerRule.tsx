@@ -80,6 +80,9 @@ export function ControllerRuleCard({ slug, q, soc, kind }: { slug: string; q: Ru
 
 /** Leitura direta da bateria serve para o horário previsto só se for recente. */
 const SL_FRESH_MS = 2 * 60_000;
+const WAVE_FRESH_MS = 30_000;
+/** Carga a partir da qual a bomba está rodando (histórico: 0–15 kW parada, 45–55 kW rodando). */
+const PUMP_ON_KW = 30;
 
 /**
  * Regra do controlador + próxima ação de cada carga. `q` null = planta sem controlador que informe
@@ -89,12 +92,23 @@ const SL_FRESH_MS = 2 * 60_000;
 export function useControllerNext(slug: string): { q: RuleQuery | null | undefined; items: NextAction[] | null } {
   const q = useControllerRule(slug).data;
   const sl = trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 30_000, retry: false, enabled: q != null }).data;
+  const wave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false, enabled: q != null }).data;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   if (!q || !q.rule || ruleIsStale(q)) return { q, items: null };
   // Leitura direta: essPowerKw negativo = carregando. Aqui positivo = carregando.
   const kw = sl && sl.ok && sl.ageMs < SL_FRESH_MS && typeof sl.essPowerKw === "number" ? -sl.essPowerKw : null;
-  return { q, items: controllerNext(q.rule, { now: new Date(now), batteryKw: kw, kwhPerPct: kwhPerPctFor(slug) }) };
+  // Ligada pelo botão do quadro: retorno do contator fechado com o relé do controlador aberto.
+  // Sem o retorno cabeado, usa a carga medida (bomba ≳ 45 kW) com o relé aberto.
+  const waveFresh = !!wave && wave.ok && wave.ageMs < WAVE_FRESH_MS;
+  const relay = (ch: number) => (waveFresh ? wave!.relays?.[ch] ?? null : null);
+  const loadKw = sl && sl.ok && sl.ageMs < SL_FRESH_MS && typeof sl.loadKw === "number" ? sl.loadKw : null;
+  const pumpsContactor = waveFresh ? wave!.contactorConfirmed ?? (loadKw != null ? loadKw >= PUMP_ON_KW : null) : null;
+  const panel = {
+    pumps: pumpsContactor === true && relay(0) === false,
+    wells: waveFresh && wave!.rede?.closed === true && relay(1) === false,
+  };
+  return { q, items: controllerNext(q.rule, { now: new Date(now), batteryKw: kw, kwhPerPct: kwhPerPctFor(slug), panel }) };
 }
 
 const TONE: Record<NextAction["tone"], string> = { ok: "#3fb68b", idle: "#8a94a3", warn: "#e0a42e" };

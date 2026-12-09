@@ -87,3 +87,22 @@ describe("controllerNext — controlador", () => {
     expect(run(rule({}, { mode: null }), "10:00").pumps).toBe("Modo do controlador sem leitura.");
   });
 });
+
+describe("controllerNext — ligada no quadro", () => {
+  const runP = (r: NextRule, hhmm: string, kw: number | null, panel: { pumps?: boolean; wells?: boolean }) =>
+    Object.fromEntries(controllerNext(r, { now: at(hhmm), batteryKw: kw, kwhPerPct: 1.75, panel }).map((a) => [a.key, a]));
+  it("bomba ligada no quadro à noite: avisa e prevê quando chega a 25%", () => {
+    // 50 → 25 = 25 pontos × 1,75 = 43,75 kWh a 43,75 kW = 1 h.
+    const r = runP(rule({ soc: 50 }, { pumps: { ...base.pumps, on: 36, off: 25, to: "19:00" } }), "21:00", -43.75, { pumps: true });
+    expect(r.pumps.state).toBe("ON");
+    expect(r.pumps.tone).toBe("warn");
+    expect(r.pumps.text).toBe("Ligadas no quadro, fora do controlador: nada as desliga pela bateria. No ritmo atual a bateria chega a 25% por volta de 22:00.");
+  });
+  it("poços ligados no quadro", () => {
+    expect(runP(rule({ soc: 50 }), "22:00", null, { wells: true }).wells.text).toBe("Ligados no quadro, fora do controlador: nada os desliga pela bateria. Bateria em 50%.");
+  });
+  it("vale mesmo com o programa do Pi parado", () => {
+    const out = controllerNext(rule({ soc: 60 }, { running: false }), { now: at("22:00"), batteryKw: null, kwhPerPct: 1.75, panel: { pumps: true } });
+    expect(out.map((a) => a.label)).toEqual(["Controlador", "Bombas"]);
+  });
+});

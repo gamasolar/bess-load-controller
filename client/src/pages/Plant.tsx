@@ -1,4 +1,4 @@
-import { ControllerNext, ControllerRuleCard, ctlHistItems, ruleIsStale, useControllerActions, useControllerRule, type HistItem } from "@/components/controle/ControllerRule";
+import { ControllerNext, ControllerRuleCard, ctlHistItems, ruleIsStale, useControllerActions, useControllerNext, useControllerRule, type HistItem } from "@/components/controle/ControllerRule";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useRoute } from "wouter";
 import { Area, CartesianGrid, ComposedChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -591,6 +591,9 @@ function Stepper({ value, onChange, min, max, suffix = "" }: { value: number; on
   );
 }
 
+type NextItems = ReturnType<typeof useControllerNext>["items"];
+const stateOf = (items: NextItems, key: "pumps" | "wells") => items?.find((a) => a.key === key && a.label !== "Controlador")?.state ?? null;
+const panelOf = (items: NextItems, key: "pumps" | "wells") => !!items?.find((a) => a.key === key && a.panel);
 const SRC_LABEL: Record<string, string> = { AUTO: "Automático", MANUAL: "Manual", BLACKOUT: "Proteção", SYSTEM: "Sistema" };
 const ACT_LABEL: Record<string, string> = { TURN_ON: "Ligou a bomba", TURN_OFF: "Desligou a bomba", MODE_CHANGE: "Mudou o modo", CONFIG_CHANGE: "Mudou a configuração", ALERT: "Alerta" };
 
@@ -603,6 +606,7 @@ function Controle({ slug }: { slug: string }) {
   const status = trpc.bess.getSiteStatus.useQuery({ slug }, { enabled: !!slug, refetchInterval: 30_000 });
   const liveWave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
   const ruleQ = useControllerRule(slug).data;
+  const next = useControllerNext(slug).items;
   const cams = trpc.camera.list.useQuery(undefined, { refetchInterval: 60_000 }).data ?? [];
   const siteCams = (cams as Array<{ slug: string; cameras: Array<{ id: number; name: string }> }>).find((x) => x.slug === slug)?.cameras ?? [];
   const actions = trpc.bess.getActions.useQuery({ slug, limit: 25 }, { enabled: !!slug, refetchInterval: 60_000 }).data ?? [];
@@ -647,8 +651,8 @@ function Controle({ slug }: { slug: string }) {
           Controlador <b data-tone={automationOnline ? "ok" : "bad"}>{!hasAutomation ? "não instalado" : hasWave ? (waveOk ? "relé online" : "relé sem resposta") : automationOnline ? "online" : "sem comunicação"}</b>
           {ruleQ ? <>
             {" · "}Modo <b>{ctl?.mode === "manual" ? "bombas fora do automático" : ctl?.mode === "auto" ? "automático" : "sem leitura"}</b>
-            {" · "}Bombas <b data-tone={ctl?.state.pumps === "ON" ? "ok" : "idle"}>{ctl?.state.pumps === "ON" ? "ligadas" : ctl?.state.pumps === "OFF" ? "desligadas" : "—"}</b>
-            {ctl?.wells && <>{" · "}Poços <b data-tone={ctl.state.wells === "ON" ? "ok" : "idle"}>{ctl.state.wells === "ON" ? "ligados" : ctl.state.wells === "OFF" ? "desligados" : "—"}</b></>}
+            {" · "}Bombas <b data-tone={panelOf(next, "pumps") ? "bad" : stateOf(next, "pumps") === "ON" ? "ok" : "idle"}>{panelOf(next, "pumps") ? "ligadas no quadro" : stateOf(next, "pumps") === "ON" ? "ligadas" : stateOf(next, "pumps") === "OFF" ? "desligadas" : "—"}</b>
+            {ctl?.wells && <>{" · "}Poços <b data-tone={panelOf(next, "wells") ? "bad" : stateOf(next, "wells") === "ON" ? "ok" : "idle"}>{panelOf(next, "wells") ? "ligados no quadro" : stateOf(next, "wells") === "ON" ? "ligados" : stateOf(next, "wells") === "OFF" ? "desligados" : "—"}</b></>}
           </> : <>
             {" · "}Modo <b>{mode === "AUTO" ? "automático" : "manual"}</b>
             {pumpState && <> · Bomba <b data-tone={pumpState === "ON" ? "ok" : "idle"}>{pumpState === "ON" ? "ligada" : pumpState === "OFF" ? "desligada" : "—"}</b></>}
@@ -736,7 +740,7 @@ export default function Plant() {
   const { data: sites } = trpc.bess.sites.useQuery(undefined, { staleTime: 5 * 60_000 });
   const status = trpc.bess.getSiteStatus.useQuery({ slug }, { enabled: !!slug, refetchInterval: 30_000 });
   const telemetry = trpc.telemetry.site.useQuery({ slug }, { enabled: !!slug, refetchInterval: 30_000, retry: false });
-  const ruleMain = useControllerRule(slug).data;
+  const { q: ruleMain, items: nextMain } = useControllerNext(slug);
 
   const lastRound = useRef<{ slug: string; battery: number; pv: number; load: number; byBattery: Record<number, number | null> } | null>(null);
   const [tab, setTab] = useState<TabId>("agora");
@@ -825,8 +829,9 @@ export default function Plant() {
   const Scene = new URLSearchParams(window.location.search).get("cena") === "arte" ? PlantSceneArt : PlantScene;
   const unit = (v: number | null, u: string, d = 1) => (v == null ? "—" : `${num(v, d)} ${u}`);
   const loadWord = (v: "ON" | "OFF" | null, g: "a" | "o") => (v === "ON" ? `ligad${g}s` : v === "OFF" ? `desligad${g}s` : "—");
+  const panelWord = (v: "ON" | "OFF" | null, g: "a" | "o", panel: boolean) => (panel ? `ligad${g}s no quadro` : loadWord(v, g));
   const ctlText = !ruleMain ? null : !ctlRule ? "sem leitura do controlador"
-    : `bombas ${loadWord(ctlRule.state.pumps, "a")}${ctlRule.wells ? `, poços ${loadWord(ctlRule.state.wells, "o")}` : ""}`;
+    : `bombas ${panelWord(stateOf(nextMain, "pumps") ?? ctlRule.state.pumps, "a", panelOf(nextMain, "pumps"))}${ctlRule.wells ? `, poços ${panelWord(stateOf(nextMain, "wells") ?? ctlRule.state.wells, "o", panelOf(nextMain, "wells"))}` : ""}`;
   const pumpText = ctlText ?? (!s ? "—" : !s.state.sonoffOnline ? "automação sem comunicação" : s.derived.pumpState === "ON" ? "ligada" : s.derived.pumpState === "OFF" ? "desligada" : "estado desconhecido");
   // Contagem do painel vem da era da automação antiga; onde o controlador da planta comanda ela não vale.
   const onToday = ruleMain ? null : s?.state.pumpOnSecondsToday ?? null;
