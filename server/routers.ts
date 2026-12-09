@@ -513,6 +513,10 @@ async function sweepDivergenceAutoClose() {
 // caído nunca mais seria avaliado — foi exatamente o que deixou a automação da
 // Barragem 16h fora sem alarme em 29-30/08/2026.
 let brokerDisconnectedSince: number | null = null;
+// A contagem da queda do broker fica só na memória. Se o painel reinicia com o alarme aberto,
+// a contagem some e o CLEAR nunca acontece (08/12: queda 14:31–16:48, alarme aberto até 09/12).
+// Por isso, na primeira varredura com o broker conectado depois de subir, fecha o que tiver ficado.
+let brokerAlarmCheckedSinceBoot = false;
 
 async function sweepConnectivityAlarms() {
   try {
@@ -523,6 +527,10 @@ async function sweepConnectivityAlarms() {
     const mqttSites = sites.filter(s => s.mqttTopic);
 
     // ── Broker ──
+    if (brokerConnected && !brokerAlarmCheckedSinceBoot) {
+      brokerAlarmCheckedSinceBoot = true;
+      if (brokerDisconnectedSince === null) await closeAlarmsByType(ALARM_TYPE_BROKER_OFFLINE);
+    }
     const brokerAction = decideBrokerAlarm({ brokerConnected, disconnectedSince: brokerDisconnectedSince, now });
     switch (brokerAction.kind) {
       case "MARK_DISCONNECTED":
