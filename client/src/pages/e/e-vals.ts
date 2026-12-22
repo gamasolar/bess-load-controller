@@ -422,7 +422,7 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
     kaNome, kaEstado: !A.sys ? "em campo" : A.contactor ?? A.relay ?? "sem retorno", kaCor: A.sys && (A.contactor ?? A.relay) === "fechado" ? OK : MUDO,
     kbNome: R.k, kbEstado: R.contactor ?? "sem retorno", kbCor: R.contactor === "fechado" ? OK : MUDO,
     aNome: A.name, aKw: recente ? kw(A.kw, A.on, A.many) : "sem leitura", aSub: A.cv,
-    bNome: "Poços", bKw: recente ? kw(R.kw, R.on, false) : "sem leitura", bSub: R.desc,
+    bNome: "Poços", bKw: !recente ? "sem leitura" : R.kw != null ? `${f(R.kw)} kW` : R.on === true ? "ligados" : R.on === false ? "desligados" : "sem medição", bSub: R.desc,
     loggerSub: d.loggerOk ? `lê inversores e bateria · última leitura ${hm(d.readAt)}` : "sem leitura direta agora · valores da nuvem",
     releSub: !A.sys || A.relay == null ? "sem relé supervisionado nesta planta" : `aciona ${kaNome} · relé ${A.relay}${A.contactor ? ` · contator ${A.contactor}` : ""}`,
     ctrlSub: !A.sys ? "nesta planta as cargas são ligadas em campo" : d.ruleMissing ? "sem leitura recente da regra" : `modo ${d.mode === "MANUAL" ? "manual" : "automático"} · decide na usina, sem depender da internet`,

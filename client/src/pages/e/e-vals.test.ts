@@ -181,6 +181,17 @@ describe("front E: valores das telas", () => {
     expect(linhas(barragem({ bat: null }))).toEqual([]);
   });
 
+  it("no esquema, carga sem número próprio mostra só o estado", () => {
+    // Barragem com bombas e poços ligados: o consumo medido é o total, então nenhuma das duas ganha kW.
+    const duas = buildE(barragem({ bomba: { ...barragem().bomba, kw: null } }), "esquema", nav);
+    expect([duas.aKw, duas.bKw]).toEqual(["ligadas", "ligados"]);
+    // Só as bombas ligadas: o consumo é delas.
+    const so = buildE(barragem({ rede: { ...barragem().rede, on: false } }), "esquema", nav);
+    expect([so.aKw, so.bKw]).toEqual(["47,3 kW", "desligados"]);
+    // Rede sem retorno do contator e sem medição própria.
+    expect(buildE(barragem({ rede: { ...barragem().rede, on: null, contactor: null } }), "esquema", nav).bKw).toBe("sem medição");
+  });
+
   it("o dia tem 48 faixas de meia hora", () => {
     const v = buildE(barragem(), "foto", nav) as Record<string, any>;
     expect(v.slots.length).toBe(48);
