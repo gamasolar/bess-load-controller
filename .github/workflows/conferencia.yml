@@ -1,0 +1,35 @@
+# Conferência automática de cada pull request: tipos, testes do front e build.
+# Não publica nada e não toca no servidor; só diz se o código monta.
+name: Conferência
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conferencia-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      # O lockfile foi regenerado na migração e pode divergir (ver CLAUDE.md): nunca com --frozen-lockfile.
+      - name: Instalar dependências
+        run: pnpm install --no-frozen-lockfile
+      - name: Tipos (tsc)
+        run: pnpm check
+      - name: Testes do front E e das horas de bomba
+        run: pnpm vitest run client/src/pages/e server/pump-hours.test.ts
+      - name: Build
+        run: pnpm build
