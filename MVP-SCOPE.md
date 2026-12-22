@@ -518,4 +518,4 @@ bess: {
 
 ---
 
-*Especificação fechada em 2026-04-25 com Fernando. Próximos passos: ver `MVP-PLAN.md` (plano técnico) e `MVP-PROMPT.md` (prompt pronto pra Claude).*
+*Especificação fechada em 2026-04-25 com Fernando. O plano técnico e o prompt de implementação que acompanhavam este documento (`MVP-PLAN.md` e `MVP-PROMPT.md`) já foram executados e saíram do repositório em 2026-12-22; ficam no histórico do git.*
