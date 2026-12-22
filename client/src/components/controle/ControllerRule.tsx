@@ -111,7 +111,8 @@ export function useControllerNext(slug: string): { q: RuleQuery | null | undefin
   return { q, items: controllerNext(q.rule, { now: new Date(now), batteryKw: kw, kwhPerPct: kwhPerPctFor(slug), panel }) };
 }
 
-const TONE: Record<NextAction["tone"], string> = { ok: "#3fb68b", idle: "#8a94a3", warn: "#e0a42e" };
+// Cores do tema da tela quando ela define (front E, claro ou escuro); senão, as de sempre.
+const TONE: Record<NextAction["tone"], string> = { ok: "var(--tone-ok, #3fb68b)", idle: "var(--tone-idle, #8a94a3)", warn: "var(--tone-warn, #e0a42e)" };
 
 /** "O que o controlador vai fazer": uma linha por carga. Mesmo texto em todas as telas. */
 export function ControllerNext({ slug, title = true, className, style }: {

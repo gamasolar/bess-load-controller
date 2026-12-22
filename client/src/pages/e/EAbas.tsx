@@ -1,33 +1,36 @@
 /**
- * Controle, Histórico e Medições da planta no visual da "Cena única" (/planta/:slug/sinotico/:aba).
+ * Histórico, Medições, Equipamentos e Regras da planta no front E (/planta/:slug/:aba).
  *
- * Recria as abas da /planta com os tokens, fontes e cartões do canvas de design. Usa só rotas que já
- * existem: getSiteStatus, updateConfigV2 e setControlMode (as mesmas da aba Controle da /planta),
- * getActions, energyHistory, telemetry.site/history e liveSmartlogger. Nada do laço de controle é tocado.
+ * Mesma barra, fontes e cores das telas "Agora" (tema claro ou escuro). Usa só rotas que já existem:
+ * getSiteStatus, updateConfigV2 e setControlMode (as mesmas de antes), getActions, energyHistory,
+ * telemetry.site/history e liveSmartlogger. Nada do laço de controle é tocado.
  *
  * Convenção do projeto: não citar a marca do equipamento de automação em texto visível.
  */
 import { ControllerRuleCard, ctlHistItems, ruleIsStale, useControllerActions, useControllerRule } from "@/components/controle/ControllerRule";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useRoute } from "wouter";
+import { Link } from "wouter";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../server/routers";
 import { trpc } from "@/lib/trpc";
+import { useAuth } from "@/_core/hooks/useAuth";
 import PumpHours from "./PumpHours";
-import "./cena-abas.css";
+import { Barra, useFundo, useNav } from "./e-tela";
+import "./e-abas.css";
 
 type Outputs = inferRouterOutputs<AppRouter>;
 type Device = Outputs["telemetry"]["site"]["devices"][number];
 type Point = Device["points"][number];
-type Aba = "controle" | "historico" | "medicoes" | "equipamentos";
+export type Aba = "regras" | "historico" | "medicoes" | "equipamentos";
+const TITULO: Record<Aba, string> = { historico: "Histórico", medicoes: "Medições", equipamentos: "Equipamentos", regras: "Regras" };
 
-const FONTS = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap";
-const C = { sun: "#FFC247", bat: "#3FD08A", load: "#6FA4FF", load2: "#B79CFF", crit: "#FF7A5C", warn: "#FFB020", water: "#5CC8FF", ink: "#F3EEE8", mut: "#ABA3B1", line: "rgba(255,255,255,.13)" };
+// Cores dos gráficos: as do tema (claro ou escuro), definidas em e-abas.css.
+const C = { sun: "var(--sun)", bat: "var(--bat)", load: "var(--load)", load2: "var(--load2)", crit: "var(--crit)", warn: "var(--warn)", water: "var(--water)", ink: "var(--ink)", mut: "var(--mut)", line: "var(--line)" };
 
 const nn = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const f = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? "—" : v.toLocaleString("pt-BR", { maximumFractionDigits: d }));
+const f = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? "–" : v.toLocaleString("pt-BR", { maximumFractionDigits: d }));
 const pv = (d: Device, key: string) => nn(d.points.find((p) => p.rawKey === key)?.value);
 const plantName = (n: string) => n.replace(/^BESS\s*\((.+)\)$/i, "$1");
 const devName = (d: Device, i: number) => (d.name ? d.name.replace(/^INV/i, "Inversor ").replace(/^BESS/i, "Bateria ") : d.kind === "ess" ? `Bateria ${i + 1}` : d.kind === "inverter" ? `Inversor ${i + 1}` : `Equipamento ${i + 1}`);
@@ -88,8 +91,8 @@ function Controle({ slug }: { slug: string }) {
   const [askMode, setAskMode] = useState<"AUTO" | "MANUAL" | null>(null);
   const cfg = s?.config;
   const saved: Lim | null = cfg ? { off: cfg.socMinDesliga, on: cfg.socMinReliga, cd: cfg.cooldownAcao ?? 5, from: cfg.horarioLiberacao, to: cfg.horarioCorte } : null;
+  // Trocar de planta remonta este bloco (key no uso), então os limites em edição começam do que está salvo.
   useEffect(() => { if (saved && lim === null) setLim(saved); }, [saved, lim]);
-  useEffect(() => { setLim(null); setAsk(false); setAskMode(null); }, [slug]);
 
   if (!s || !saved || !lim) return <p className="cx-note">Lendo a configuração da planta…</p>;
 
@@ -128,7 +131,7 @@ function Controle({ slug }: { slug: string }) {
             <p className="cx-sub">A bomba desliga quando a carga chega na desliga e só religa quando volta à religa, dentro da janela de horário.</p>
           </div>
         </header>
-        <div className="cx-big"><b className="d">{soc == null ? "—" : Math.round(soc)}%</b><span>agora, {live}</span></div>
+        <div className="cx-big"><b className="d">{soc == null ? "–" : Math.round(soc)}%</b><span>agora, {live}</span></div>
         <div className="cx-bar" role="img" aria-label={`Carga ${f(soc, 0)}%, desliga em ${lim.off}%, religa em ${lim.on}%`}>
           <i style={{ width: `${Math.max(0, Math.min(100, soc ?? 0))}%` }} />
           <span data-k="off" data-label={`desliga ${lim.off}%`} style={{ left: `${lim.off}%` }} />
@@ -301,9 +304,9 @@ function EnergyCard({ slug }: { slug: string }) {
       )}
       <dl className="cx-facts">
         <div><dt>Pico solar no período</dt><dd>{f(peak)}<small>kW</small></dd></div>
-        <div><dt>Consumo médio</dt><dd>{loads.length ? f(loads.reduce((a, b) => a + b, 0) / loads.length) : "—"}<small>kW</small></dd></div>
-        <div><dt>Consumo máximo</dt><dd>{loads.length ? f(Math.max(...loads)) : "—"}<small>kW</small></dd></div>
-        <div><dt>Carga mínima da bateria</dt><dd>{socs.length ? f(Math.min(...socs), 0) : "—"}<small>%</small></dd></div>
+        <div><dt>Consumo médio</dt><dd>{loads.length ? f(loads.reduce((a, b) => a + b, 0) / loads.length) : "–"}<small>kW</small></dd></div>
+        <div><dt>Consumo máximo</dt><dd>{loads.length ? f(Math.max(...loads)) : "–"}<small>kW</small></dd></div>
+        <div><dt>Carga mínima da bateria</dt><dd>{socs.length ? f(Math.min(...socs), 0) : "–"}<small>%</small></dd></div>
       </dl>
     </section>
   );
@@ -393,7 +396,7 @@ const GROUPS: Record<string, string> = { estado: "Estado", "potência": "Potênc
 
 function show(p: Point): string {
   if (p.text) return p.text;
-  if (p.value == null) return "—";
+  if (p.value == null) return "–";
   if (p.unit === "epoch ms" && typeof p.value === "number") return new Date(p.value).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   if (typeof p.value === "number") return `${f(p.value, 2)}${p.unit ? ` ${p.unit}` : ""}`;
   return String(p.value);
@@ -415,7 +418,7 @@ function Direct({ slug }: { slug: string }) {
       <dl className="cx-facts">
         <div><dt>Carga da bateria</dt><dd>{f(nn(sl.soc), 0)}<small>%</small></dd></div>
         <div><dt>Saúde da bateria</dt><dd>{f(nn(sl.soh), 0)}<small>%</small></dd></div>
-        <div><dt>Bateria</dt><dd>{ess == null ? "—" : ess < -0.3 ? `carregando ${f(-ess)}` : ess > 0.3 ? `descarregando ${f(ess)}` : "em repouso"}{ess != null && Math.abs(ess) > 0.3 && <small>kW</small>}</dd></div>
+        <div><dt>Bateria</dt><dd>{ess == null ? "–" : ess < -0.3 ? `carregando ${f(-ess)}` : ess > 0.3 ? `descarregando ${f(ess)}` : "em repouso"}{ess != null && Math.abs(ess) > 0.3 && <small>kW</small>}</dd></div>
         <div><dt>Solar</dt><dd>{f(nn(sl.pvPowerKw))}<small>kW</small></dd></div>
         <div><dt>Consumo</dt><dd>{f(nn(sl.loadKw))}<small>kW</small></dd></div>
         <div><dt>Tensão entre fases A e B</dt><dd>{f(nn(sl.voltageAbV), 0)}<small>V</small></dd></div>
@@ -640,65 +643,152 @@ function Equipamentos({ slug, slugs }: { slug: string; slugs: string[] }) {
   );
 }
 
+/* ───────────────────────────── Alarmes e manuais ───────────────────────────── */
+
+const clamp = (t: string, n: number) => (t.length > n ? t.slice(0, n).trimEnd() + "…" : t);
+const SEV: Record<string, [string, "crit" | "warn" | undefined]> = { CRITICAL: ["Crítico", "crit"], WARNING: ["Alarme", "warn"], INFO: ["Aviso", undefined] };
+
+function useAlarmes(slug: string) {
+  const sites = trpc.bess.sites.useQuery(undefined, { refetchInterval: 60_000 }).data ?? [];
+  const siteId = sites.find((x) => x.slug === slug)?.id;
+  return trpc.manuals.siteAlarms.useQuery({ siteId: siteId ?? 0 }, { enabled: siteId != null, refetchInterval: 60_000, retry: false });
+}
+
+/** Alarmes ativos da planta, com a causa e o que fazer segundo o manual do equipamento, quando há. */
+function Alarmes({ q }: { q: ReturnType<typeof useAlarmes> }) {
+  const list = q.data ?? [];
+  return (
+    <section className="cx-card" aria-labelledby="cx-alarm">
+      <header>
+        <div>
+          <h2 id="cx-alarm" className="d">Alarmes ativos</h2>
+          <p className="cx-sub">Alarmes abertos nesta planta. Quando o manual do equipamento descreve o alarme, a causa e o que fazer aparecem junto.</p>
+        </div>
+      </header>
+      {q.error ? <p className="cx-note" data-tone="warn">Não foi possível ler os alarmes: {q.error.message}</p>
+        : list.length === 0 ? <p className="cx-note">{q.isLoading ? "Lendo os alarmes…" : "Nenhum alarme ativo nesta planta."}</p> : (
+        <ul className="cx-alarms">
+          {list.map((a) => {
+            const [rot, tom] = SEV[a.severity] ?? SEV.INFO;
+            return (
+              <li key={a.id}>
+                <div>
+                  <span className="cx-pill" data-tone={tom}><i />{rot}</span>
+                  <b>{a.fault?.name ?? a.description}</b>
+                </div>
+                {a.fault ? (
+                  <>
+                    {a.fault.cause && <p><b>Causa provável:</b> {clamp(a.fault.cause, 360)}</p>}
+                    {a.fault.action ? <p><b>O que fazer, conforme o manual:</b> {a.fault.action}</p> : <p className="cx-mut">O manual deste equipamento ainda não tem a solução transcrita.</p>}
+                    <small>Manual: {a.fault.family ?? a.fault.equipmentKind}{a.fault.page ? `, pág. ${a.fault.page}` : ""}, alarme {a.fault.code}{a.fault.subId != null ? `.${a.fault.subId}` : ""}</small>
+                  </>
+                ) : <small>Sem interpretação no manual para este alarme ({a.type}).</small>}
+                <small>Aberto {when(a.openedAt)}</small>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const MANUAL_KINDS: Array<[string, string]> = [["inverter", "Inversores"], ["battery", "Bateria"], ["smartlogger", "Concentrador de dados"], ["relay", "Automação e contator"], ["plant", "Planta"], ["other", "Outros"]];
+
+/** Biblioteca de manuais (PDF), por tipo de equipamento. Abre em outra aba. */
+function Manuais() {
+  const q = trpc.manuals.list.useQuery(undefined, { staleTime: 10 * 60_000, retry: false });
+  const manuals = q.data ?? [];
+  return (
+    <section className="cx-card" aria-labelledby="cx-man">
+      <header><div><h2 id="cx-man" className="d">Manuais</h2><p className="cx-sub">Documentos dos equipamentos, em PDF. Abrem em outra aba.</p></div></header>
+      {q.error ? <p className="cx-note" data-tone="warn">Não foi possível ler a biblioteca de manuais: {q.error.message}</p>
+        : manuals.length === 0 ? <p className="cx-note">{q.isLoading ? "Lendo a biblioteca…" : "Nenhum manual cadastrado."}</p> : (
+        <div className="cx-manuals">
+          {MANUAL_KINDS.map(([kind, label]) => {
+            const items = manuals.filter((m) => m.equipmentKind === kind);
+            if (!items.length) return null;
+            return (
+              <div key={kind}>
+                <h3 className="d">{label}</h3>
+                <ul>
+                  {items.map((m) => (
+                    <li key={m.id}>
+                      <a href={`/api/manuals/${m.id}/file`} target="_blank" rel="noopener noreferrer">
+                        <b>{m.title}</b>
+                        <small>{[m.model, m.issue, m.pages ? `${m.pages} pág.` : null].filter(Boolean).join(" · ")}</small>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Historico({ slug, devices }: { slug: string; devices: Device[] }) {
+  const alarmes = useAlarmes(slug);
+  const tem = (alarmes.data?.length ?? 0) > 0;
+  return (
+    <>
+      {tem && <Alarmes q={alarmes} />}
+      <PumpHours key={`pump-${slug}`} slug={slug} />
+      <EnergyCard slug={slug} />
+      <DeviceHistory key={slug} devices={devices} />
+      {!tem && <Alarmes q={alarmes} />}
+    </>
+  );
+}
+
 /* ───────────────────────────── Página ───────────────────────────── */
 
-export default function CenaAbas() {
-  const [, params] = useRoute("/planta/:slug/sinotico/:aba");
-  const [, navigate] = useLocation();
-  const slug = params?.slug ?? "barragem";
-  const aba = (params?.aba ?? "controle") as Aba;
+function Conta() {
+  const { user, isAdmin, logout } = useAuth();
+  if (!user) return null;
+  return (
+    <p className="cx-conta">
+      <span>Conectado como {user.name || user.email}</span>
+      {isAdmin && <Link href="/configuracoes">Configurações do sistema</Link>}
+      <button type="button" onClick={() => { void logout(); }}>Sair</button>
+    </p>
+  );
+}
 
-  useEffect(() => {
-    if (document.querySelector(`link[href="${FONTS}"]`)) return;
-    const l = document.createElement("link");
-    l.rel = "stylesheet"; l.href = FONTS;
-    document.head.appendChild(l);
-  }, []);
+export default function EAbas({ slug, aba }: { slug: string; aba: Aba }) {
+  const { nav } = useNav();
+  useFundo(nav.escuro);
 
-  const sites = trpc.bess.sites.useQuery(undefined, { refetchInterval: 60_000 }).data ?? [];
   const status = trpc.bess.getSiteStatus.useQuery({ slug }, { refetchInterval: 30_000 }).data;
   const tele = trpc.telemetry.site.useQuery({ slug }, { refetchInterval: 60_000, retry: false });
   const sl = trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
   const devices = useMemo(() => sortDevices(tele.data?.devices ?? []), [tele.data]);
 
-  const plants = sites.filter((x) => x.slug === "barragem" || x.slug === "piscinao").sort((a, b) => (a.slug === b.slug ? 0 : a.slug === "barragem" ? -1 : 1));
   const fresh = !!sl && sl.ok && sl.ageMs < 30_000;
   const lastAt = fresh ? new Date(sl!.readAt) : status?.state.lastTelemetryAt ? new Date(status.state.lastTelemetryAt) : null;
-  const live = fresh ? "ao vivo" : lastAt ? `leitura de ${lastAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "sem leitura";
+  const live = fresh ? "leitura direta, ao vivo" : lastAt ? `leitura das ${lastAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "sem leitura";
   const name = status ? plantName(status.site.name) : "";
 
-  useEffect(() => { document.title = `${name || "Planta"}: ${aba === "controle" ? "Controle" : aba === "historico" ? "Histórico" : aba === "medicoes" ? "Medições" : "Equipamentos"}`; }, [name, aba]);
+  useEffect(() => { document.title = `${name || "Planta"}: ${TITULO[aba].toLowerCase()} · BESS Gama Solar`; }, [name, aba]);
 
-  if (status === null) return <div className="cx"><p className="cx-note" style={{ margin: 24 }}>Planta não encontrada.</p></div>;
+  const tema = `cx${nav.escuro ? " dk" : ""}`;
+  if (status === null) return <div className={tema}><p className="cx-note" style={{ margin: 24 }}>Planta não encontrada.</p></div>;
 
   return (
-    <div className="cx">
-      <header className="cx-head">
-        <Link href={`/planta/${slug}/sinotico`} className="cx-mark" aria-label="Voltar à cena"><img src="/gama-mark.png" alt="" /></Link>
-        <div className="cx-brand">
-          <span className="d">{name || "BESS Gama Solar"}</span>
-          <span className="cx-live"><i data-old={!fresh} />{live}</span>
-        </div>
-        <div className="cx-seg cx-plants" role="group" aria-label="Planta">
-          {plants.map((p) => (
-            <button key={p.slug} type="button" aria-pressed={p.slug === slug} onClick={() => navigate(`/planta/${p.slug}/sinotico/${aba}`)}>
-              <span className="dot" data-warn={(p.activeAlarms ?? 0) > 0} aria-hidden="true" />{plantName(p.name)}
-              <small>{p.currentSoc == null ? "—" : `${Math.round(p.currentSoc)}%`}</small>
-            </button>
-          ))}
-        </div>
-        <nav className="cx-seg cx-tabs" aria-label="Seções da planta">
-          <Link href={`/planta/${slug}/sinotico`}>Cena</Link>
-          {([["controle", "Controle"], ["historico", "Histórico"], ["medicoes", "Medições"], ["equipamentos", "Equipamentos"]] as const).map(([id, label]) => (
-            <Link key={id} href={`/planta/${slug}/sinotico/${id}`} aria-current={aba === id ? "page" : undefined}>{label}</Link>
-          ))}
-        </nav>
-      </header>
+    <div className={tema}>
+      <Barra slug={slug} secao={aba} nav={nav} />
       <main className="cx-main">
-        {aba === "controle" && <Controle slug={slug} />}
-        {aba === "historico" && <><PumpHours key={`pump-${slug}`} slug={slug} /><EnergyCard slug={slug} /><DeviceHistory key={slug} devices={devices} /></>}
+        <header className="cx-title">
+          <p className="d"><i data-old={!fresh} aria-hidden="true" />{name || "Planta"} · {live}</p>
+          <h1 className="d">{TITULO[aba]}</h1>
+        </header>
+        {aba === "regras" && <><Controle key={slug} slug={slug} /><Conta /></>}
+        {aba === "historico" && <Historico slug={slug} devices={devices} />}
         {aba === "medicoes" && <Medicoes slug={slug} devices={devices} loading={tele.isLoading} />}
-        {aba === "equipamentos" && <Equipamentos slug={slug} slugs={plants.length ? plants.map((p) => p.slug) : [slug]} />}
+        {aba === "equipamentos" && <><Equipamentos slug={slug} slugs={nav.plants.length ? nav.plants.map((p) => p.slug) : [slug]} /><Manuais /></>}
       </main>
     </div>
   );

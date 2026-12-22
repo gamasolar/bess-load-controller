@@ -1,0 +1,98 @@
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Jost:wght@500;600;700&display=swap">
+<style>
+a{color:inherit}
+.gs{--bg:#F3F2F2;--sup:#FFFFFF;--sub:#F7F6F6;--line:#DCDADB;--track:#E6E4E5;--ink:#252324;--ink2:#4A4748;--ink3:#666364;--sol:#8A5200;--bat:#0B7567;--carga:#1F5FD1;--ok:#1B7F45;--aviso:#8A5200;--link:#1F5FD1;--fsol:#F4A433;--fbat:#17A08C;--fcarga:#2F6FDE;--fpoco:#9DBDF3;--palco:#1F1E1F}
+.gs.dk{--bg:#171617;--sup:#232122;--sub:#2B292A;--line:#3A3738;--track:#333031;--ink:#F2F1F1;--ink2:#CFCCCD;--ink3:#A8A5A6;--sol:#F4A433;--bat:#3CCFB4;--carga:#7DB0FF;--ok:#5BD18B;--aviso:#F4A433;--link:#9CC2FF;--fsol:#F4A433;--fbat:#3CCFB4;--fcarga:#7DB0FF;--fpoco:#4A72B8;--palco:#121112}
+.gs a.lk{color:var(--link)}
+.pl{color:#D4D1D2;font-weight:500}
+.pl.on{background:#4E4B4C;color:#FFFFFF;font-weight:600}
+.nv{color:#D4D1D2;font-weight:400;text-decoration:none}
+.nv.on{color:#FFFFFF;font-weight:600;text-decoration:underline;text-decoration-color:#F4A433;text-decoration-thickness:3px;text-underline-offset:12px}
+.nv:hover,.pl:hover{background:rgba(255,255,255,.1)}
+.pl.on:hover{background:#4E4B4C}
+.tm{background:transparent;color:#D4D1D2}
+.tm.on{background:#F4A433;color:#252324}
+.sg{color:var(--ink2);font-weight:500}
+.sg.on{background:var(--sup);color:var(--ink);font-weight:600}
+.tm:focus-visible,.nv:focus-visible,.pl:focus-visible{outline:3px solid #F4A433;outline-offset:2px}
+.sg:focus-visible,.lk:focus-visible,.bt:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.pin:hover .tag,.pin:focus-visible .tag{border-color:#F4A433 !important}
+.pin:focus-visible{outline:3px solid #F4A433;outline-offset:3px;border-radius:12px}
+.cb{cursor:not-allowed;font-family:inherit}
+.dt{animation:pu 2.4s ease-out infinite}
+@keyframes pu{0%{box-shadow:0 0 0 0 rgba(255,255,255,.6)}70%,100%{box-shadow:0 0 0 12px rgba(255,255,255,0)}}
+.fe{fill:none;stroke-width:3;stroke-linecap:round;stroke-dasharray:8 7;animation:fe 1.2s linear infinite;filter:drop-shadow(0 0 3px rgba(0,0,0,.6))}
+.fe.off{animation:none;opacity:.3}
+@keyframes fe{to{stroke-dashoffset:-30}}
+.fl>path{stroke-dasharray:7 6;animation:fl 1.1s linear infinite}
+@keyframes fl{to{stroke-dashoffset:-26}}
+@media (prefers-reduced-motion:reduce){.dt,.fe,.fl>path{animation:none}}
+.ab{color:var(--ink2);font-weight:400}
+.ab.on{background:#373435;color:#FFFFFF;font-weight:600}
+.ab:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+</style>
+</helmet>
+<div class="gs {{ tema }}" style="width: 390px; min-height: {{ altMin }}; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: var(--bg); color: var(--ink); font-family: 'Inter', system-ui, sans-serif; font-variant-numeric: tabular-nums; line-height: normal">
+
+<header style="background: #373435; border-radius: 14px; min-height: 52px; box-sizing: border-box; padding: 6px 8px 6px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px">
+  <a href="{{ homeHref }}" onClick="{{ goHome }}" style="display: flex; align-items: center; min-height: 44px"><img src="/e/logo-bess-escuro.svg" alt="Gama Solar BESS" style="height: 28px; width: auto; display: block"></a>
+  <span style="margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 17px; color: #D4D1D2"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: {{ seloCor }}"></span>{{ hora }}</span>
+  <div role="group" aria-label="Tema da tela" style="flex: none; display: flex; gap: 2px; background: #2B292A; padding: 4px; border-radius: 10px"><button type="button" class="tm {{ onClaro }}" aria-label="Tema claro" aria-pressed="{{ pClaro }}" onClick="{{ temaClaro }}" style="min-height: 40px; width: 40px; padding: 0; border: 0; border-radius: 7px; display: flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button><button type="button" class="tm {{ onEscuro }}" aria-label="Tema escuro" aria-pressed="{{ pEscuro }}" onClick="{{ temaEscuro }}" style="min-height: 40px; width: 40px; padding: 0; border: 0; border-radius: 7px; display: flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg></button></div>
+</header>
+
+<nav aria-label="Planta" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--track); padding: 4px; border-radius: 12px">
+  <sc-for list="{{ plantas }}" as="p" hint-placeholder-count="2"><a href="{{ p.href }}" onClick="{{ p.go }}" aria-current="{{ p.cur }}" class="sg {{ p.on }}" style="min-height: 44px; border-radius: 9px; font-size: 16px; text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 8px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: {{ p.dot }}"></span>{{ p.nome }}</a></sc-for>
+</nav>
+
+<sc-if value="{{ temAlarme }}" hint-placeholder-val="{{ false }}"><a href="{{ histHref }}" onClick="{{ goHist }}" class="lk" role="status" style="display: block; background: var(--sup); border: 1px solid var(--aviso); border-radius: 12px; padding: 10px 14px; font-size: 14px; line-height: 19px; color: var(--ink); text-decoration: none"><b style="color: var(--aviso)">{{ alarmeRot }}</b> {{ alarmeTxt }}</a></sc-if>
+
+<section aria-labelledby="sin" style="background: var(--sup); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px">
+  <a href="{{ fotoHref }}" onClick="{{ goFoto }}" class="sg" style="align-self: flex-start; min-height: 44px; padding: 0 14px 0 6px; border-radius: 10px; background: var(--sup); border: 1px solid var(--line); color: var(--ink); font-weight: 600; font-size: 15px; text-decoration: none; display: flex; align-items: center; gap: 8px"><img src="{{ fotoMini }}" alt="" style="width: 48px; height: 30px; object-fit: cover; border-radius: 6px">Voltar à foto</a>
+  <h1 id="sin" style="margin: 0; font-family: 'Jost', sans-serif; font-size: 20px; line-height: 24px; font-weight: 600">{{ titulo }}</h1>
+
+  <div role="group" aria-label="{{ esqAria }}" style="background: var(--palco); border-radius: 12px; padding: 16px 0">
+  <div style="position: relative; width: 294px; height: 306px; margin: 0 auto; font-size: 12px; line-height: 16px; color: #F4F3F3">
+<div style="position: absolute; left: 0px; top: 0px; width: 141px; height: 92px; box-sizing: border-box; padding: 10px; background: #2B292A; border: 1px solid #4A4748; border-radius: 12px; overflow: hidden"><b style="display: block; font-family: 'Jost', sans-serif; font-size: 14px; line-height: 18px; font-weight: 600; white-space: nowrap">Solar</b><b style="display: block; font-family: 'Jost', sans-serif; font-size: 22px; line-height: 26px; font-weight: 600; color: #F4A433">{{ invKw }}</b><span style="color: #B7B4B5">{{ invN }}</span></div>
+<div style="position: absolute; left: 153px; top: 0px; width: 141px; height: 92px; box-sizing: border-box; padding: 10px; background: #2B292A; border: 1px solid #4A4748; border-radius: 12px; overflow: hidden"><b style="display: block; font-family: 'Jost', sans-serif; font-size: 14px; line-height: 18px; font-weight: 600; white-space: nowrap">{{ batCurto }}</b><b style="display: block; font-family: 'Jost', sans-serif; font-size: 22px; line-height: 26px; font-weight: 600; color: #3CCFB4">{{ batSoc }}</b><span style="color: #B7B4B5">{{ batLinha }}</span></div>
+<sc-if value="{{ solOn }}" hint-placeholder-val="{{ true }}"><svg class="fl" role="img" aria-label="Do solar para o barramento" width="8" height="34" viewBox="0 0 8 34" preserveAspectRatio="none" style="position: absolute; left: 66.5px; top: 92px; width: 8px; height: 34px; overflow: visible; fill: none; stroke: #F4A433; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-1" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#F4A433" stroke="none" style="stroke: none; fill: #F4A433; fill: context-stroke"/></marker></defs><path d="M 4 0 L 4 28" marker-end="url(#dc-arrow-head-filled-1)"></path></svg></sc-if>
+<sc-if value="{{ batDesc }}" hint-placeholder-val="{{ true }}"><svg class="fl" role="img" aria-label="Da bateria para o barramento, descarregando" width="8" height="34" viewBox="0 0 8 34" preserveAspectRatio="none" style="position: absolute; left: 219.5px; top: 92px; width: 8px; height: 34px; overflow: visible; fill: none; stroke: #3CCFB4; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-2" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#3CCFB4" stroke="none" style="stroke: none; fill: #3CCFB4; fill: context-stroke"/></marker></defs><path d="M 4 0 L 4 28" marker-end="url(#dc-arrow-head-filled-2)"></path></svg></sc-if>
+<sc-if value="{{ batCarga }}" hint-placeholder-val="{{ false }}"><svg class="fl" role="img" aria-label="Do barramento para a bateria, carregando" width="8" height="34" viewBox="0 0 8 34" preserveAspectRatio="none" style="position: absolute; left: 219.5px; top: 92px; width: 8px; height: 34px; overflow: visible; fill: none; stroke: #3CCFB4; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-5" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#3CCFB4" stroke="none" style="stroke: none; fill: #3CCFB4; fill: context-stroke"/></marker></defs><path d="M 4 34 L 4 6" marker-end="url(#dc-arrow-head-filled-5)"></path></svg></sc-if>
+<div style="position: absolute; left: 0px; top: 126px; width: 294px; height: 48px; box-sizing: border-box; display: flex; align-items: baseline; justify-content: center; gap: 10px; padding-top: 11px; background: #373435; border: 1px solid #6A6768; border-radius: 12px"><b style="font-family: 'Jost', sans-serif; font-size: 12px; line-height: 24px; font-weight: 600; letter-spacing: .18em; color: #C9C6C7">QGBT</b><b style="font-family: 'Jost', sans-serif; font-size: 18px; line-height: 24px; font-weight: 600; color: #FFFFFF">{{ busV }}</b><span style="font-size: 13px; line-height: 24px; color: #FFFFFF">{{ busHz }}</span></div>
+<sc-if value="{{ aOn }}" hint-placeholder-val="{{ true }}"><svg class="fl" role="img" aria-label="Do barramento para a primeira carga" width="8" height="34" viewBox="0 0 8 34" preserveAspectRatio="none" style="position: absolute; left: 66.5px; top: 174px; width: 8px; height: 34px; overflow: visible; fill: none; stroke: #7DB0FF; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-3" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#7DB0FF" stroke="none" style="stroke: none; fill: #7DB0FF; fill: context-stroke"/></marker></defs><path d="M 4 0 L 4 28" marker-end="url(#dc-arrow-head-filled-3)"></path></svg></sc-if>
+<sc-if value="{{ bOn }}" hint-placeholder-val="{{ true }}"><svg class="fl" role="img" aria-label="Do barramento para a segunda carga" width="8" height="34" viewBox="0 0 8 34" preserveAspectRatio="none" style="position: absolute; left: 219.5px; top: 174px; width: 8px; height: 34px; overflow: visible; fill: none; stroke: #7DB0FF; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-4" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#7DB0FF" stroke="none" style="stroke: none; fill: #7DB0FF; fill: context-stroke"/></marker></defs><path d="M 4 0 L 4 28" marker-end="url(#dc-arrow-head-filled-4)"></path></svg></sc-if>
+<div style="position: absolute; left: 0px; top: 208px; width: 141px; height: 98px; box-sizing: border-box; padding: 10px; background: #2B292A; border: 1px solid #4A4748; border-radius: 12px; overflow: hidden"><b style="display: block; font-family: 'Jost', sans-serif; font-size: 14px; line-height: 18px; font-weight: 600; white-space: nowrap">{{ aNome }}</b><b style="display: block; font-family: 'Jost', sans-serif; font-size: 22px; line-height: 26px; font-weight: 600; color: #7DB0FF">{{ aKw }}</b><span style="color: #B7B4B5">{{ aSub }}</span><br><span style="color: {{ kaCor }}">{{ kaNome }} {{ kaEstado }}</span></div>
+<div style="position: absolute; left: 153px; top: 208px; width: 141px; height: 98px; box-sizing: border-box; padding: 10px; background: #2B292A; border: 1px solid #4A4748; border-radius: 12px; overflow: hidden"><b style="display: block; font-family: 'Jost', sans-serif; font-size: 14px; line-height: 18px; font-weight: 600; white-space: nowrap">{{ bNome }}</b><b style="display: block; font-family: 'Jost', sans-serif; font-size: 22px; line-height: 26px; font-weight: 600; color: #7DB0FF">{{ bKw }}</b><span style="color: #B7B4B5">{{ bSub }}</span><br><span style="color: {{ kbCor }}">{{ kbNome }} {{ kbEstado }}</span></div>
+  </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 8px">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px"><b style="font-family: 'Jost', sans-serif; font-size: 16px; line-height: 22px; font-weight: 600">{{ batNome }}</b><span style="font-size: 13px; line-height: 17px; color: var(--ink3)">{{ batSub }}</span></div>
+    <div aria-hidden="true" style="position: relative; height: 12px; background: var(--track); border-radius: 6px">
+      <div style="position: absolute; left: 0; top: 0; bottom: 0; width: {{ batLarg }}; background: var(--fbat); border-radius: 6px"></div>
+      <sc-for list="{{ batMarcas }}" as="x" hint-placeholder-count="2"><span style="position: absolute; left: {{ x.l }}; top: -4px; bottom: -4px; width: 2px; background: var(--ink)"></span></sc-for>
+    </div>
+    <p style="margin: 0; font-size: 13px; line-height: 19px; color: var(--ink2)">{{ regraTxt }}</p>
+  </div>
+</section>
+
+<section aria-labelledby="ir" style="background: var(--sup); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+  <div style="display: flex; justify-content: space-between; align-items: center"><h2 id="ir" style="margin: 0; font-family: 'Jost', sans-serif; font-size: 18px; line-height: 22px; font-weight: 600">Irrigação hoje</h2><a class="lk" href="{{ histHref }}" onClick="{{ goHist }}" style="font-size: 14px; min-height: 44px; display: flex; align-items: center">Ver histórico</a></div>
+  <p style="margin: 0; display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap"><b style="font-family: 'Jost', sans-serif; font-size: 36px; line-height: 36px; font-weight: {{ irr.peso }}; color: {{ irr.cor }}">{{ irr.tempo }}</b><span style="font-size: 13px; line-height: 17px; color: var(--ink2)">{{ irr.legenda }}</span></p>
+  <div style="display: flex; flex-direction: column; gap: 4px">
+  <div aria-hidden="true" style="position: relative; height: 14px; background: var(--track); border-radius: 7px">
+    <sc-for list="{{ irr.faixas }}" as="x" hint-placeholder-count="1"><div style="position: absolute; left: {{ x.l }}; width: {{ x.w }}; top: 0; bottom: 0; background: var(--fcarga); border-radius: 7px"></div></sc-for>
+  </div>
+  <div aria-hidden="true" style="display: flex; justify-content: space-between; font-size: 12px; line-height: 16px; color: var(--ink3)"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span></div>
+  </div>
+  <dl style="margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+    <sc-for list="{{ irr.fatos }}" as="x" hint-placeholder-count="3"><div><dt style="font-size: 13px; line-height: 17px; color: var(--ink3)">{{ x.r }}</dt><dd style="margin: 2px 0 0; font-family: 'Jost', sans-serif; font-size: 18px; line-height: 22px; font-weight: 600">{{ x.v }}</dd></div></sc-for>
+  </dl>
+  <sc-if value="{{ irr.temNota }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 13px; line-height: 17px; color: var(--ink3)">{{ irr.nota }}</p></sc-if>
+</section>
+
+<nav aria-label="Seções" style="margin-top: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; background: var(--sup); border: 1px solid var(--line); border-radius: 14px; padding: 4px">
+  <sc-for list="{{ abas }}" as="m" hint-placeholder-count="4"><a href="{{ m.href }}" onClick="{{ m.go }}" aria-current="{{ m.cur }}" class="ab {{ m.on }}" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 10px; font-size: 14px; text-decoration: none">{{ m.nome }}</a></sc-for>
+</nav>
+
+</div>

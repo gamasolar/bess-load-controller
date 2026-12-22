@@ -1,5 +1,5 @@
 /**
- * Horas de bomba por dia, por carga, no visual da "Cena única". Fonte: bess.pumpHours (potência medida:
+ * Horas de bomba por dia, por carga, no visual do front E. Fonte: bess.pumpHours (potência medida:
  * leitura direta da usina quando cobre o dia, senão a nuvem do fabricante). Só leitura.
  */
 import { useMemo, useState } from "react";
@@ -11,11 +11,12 @@ import { trpc } from "@/lib/trpc";
 type Data = NonNullable<inferRouterOutputs<AppRouter>["bess"]["pumpHours"]>;
 type Day = Data["days"][number];
 
-const COLORS = ["#6FA4FF", "#5CC8FF"];
-const MUT = "#ABA3B1", LINE = "rgba(255,255,255,.13)", CRIT = "#FF7A5C";
+// Cores do tema (claro ou escuro), definidas em e-abas.css.
+const COLORS = ["var(--load)", "var(--water)"];
+const MUT = "var(--mut)", LINE = "var(--line)", CRIT = "var(--crit)";
 
-const h = (v: number | null | undefined) => (v == null ? "—" : v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
-const hm = (t: number | null) => (t == null ? "—" : new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
+const h = (v: number | null | undefined) => (v == null ? "–" : v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+const hm = (t: number | null) => (t == null ? "–" : new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
 const dm = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const monthName = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`;
@@ -103,7 +104,7 @@ export default function PumpHours({ slug }: { slug: string }) {
                 <ReferenceLine y={avg(main)!} stroke={MUT} strokeDasharray="4 4"
                   label={{ value: `média ${h(avg(main))} h`, position: "insideTopRight", fill: MUT, fontSize: 12 }} />
               )}
-              <Tooltip cursor={{ fill: "rgba(255,255,255,.06)" }} content={({ active, payload }) => {
+              <Tooltip cursor={{ fill: "var(--hover)" }} content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
                 const d = payload[0].payload as Day & { label: string };
                 return (
@@ -115,7 +116,7 @@ export default function PumpHours({ slug }: { slug: string }) {
                         <p key={l.key}><i style={{ background: COLORS[i] }} />{l.label}<b>{h(v?.hours)} h · {v?.starts ?? 0} partida{v?.starts === 1 ? "" : "s"}{v?.firstOn ? ` · ${hm(v.firstOn)}–${hm(v.lastOff)}` : ""}</b></p>
                       );
                     })}
-                    <p>Carga mínima da bateria<b>{d.minSoc == null ? "—" : `${d.minSoc}%`}</b></p>
+                    <p>Carga mínima da bateria<b>{d.minSoc == null ? "–" : `${d.minSoc}%`}</b></p>
                     {(d.batteryOffH ?? 0) >= 0.25 && <p style={{ color: CRIT }}>Bateria desligada por {h(d.batteryOffH)} h</p>}
                     {d.partial && d.date !== todayKey && <p>Dia incompleto: leitura em {h(d.daytimeCoverageH)} de 13 h do dia</p>}
                     <p>{d.source === "direct" ? "Leitura direta da usina" : "Nuvem do fabricante"}</p>
@@ -155,7 +156,7 @@ export default function PumpHours({ slug }: { slug: string }) {
                   <th scope="row">{monthName(m.month)}{m.month === todayKey.slice(0, 7) ? " (até hoje)" : ""}</th>
                   {loads.map((l) => <td key={l.key}><b>{h(m.loads[l.key]?.avgH)}</b> · {h(m.loads[l.key]?.medianH)}</td>)}
                   {loads.map((l) => <td key={`on-${l.key}`}>{m.loads[l.key]?.daysOn ?? 0} · {h(m.loads[l.key]?.avgOnDaysH)}</td>)}
-                  <td>{main ? h(m.loads[main]?.startsPerDay) : "—"}</td>
+                  <td>{main ? h(m.loads[main]?.startsPerDay) : "–"}</td>
                   <td data-crit={m.batteryOffDays > 0 ? "true" : undefined}>{m.batteryOffDays}</td>
                   <td>{m.validDays}{m.partialDays ? <span className="cx-mut"> (+{m.partialDays})</span> : null}</td>
                 </tr>

@@ -1,16 +1,7 @@
 /**
- * Desenha um artboard do canvas de design (formato .dc.html) dentro do sistema, sem reescrever a marcação.
- *
- * O arquivo do canvas é usado como está (só os endereços de imagem e alguns textos ligados a dados foram
- * trocados, ver cena.dc.html). Aqui ele é lido como modelo: {{campo}} vira valor, <sc-for> repete,
- * <sc-if> mostra ou esconde, onClick="{{fn}}" vira evento. Os valores vêm de buildCena (cena-vals.ts).
- *
- * Fica dentro de um Shadow DOM para o CSS do canvas não vazar para o resto do app (nem o do app entrar).
- * A cada leitura nova só os atributos e textos que mudaram são trocados no DOM, para as animações das
- * linhas de energia não reiniciarem a cada 10 s.
+ * Modelo .dc.html do canvas de design: {{campo}} vira valor, <sc-for> repete, <sc-if> mostra ou esconde,
+ * onClick="{{fn}}" vira evento. Só mexe em DOM; não depende do React (ver DcView.tsx).
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-
 type Scope = Array<Record<string, unknown>>;
 type Handlers = Record<string, (ev: Event) => void>;
 interface DcEl extends Element { __dcOn?: Handlers; __dcBound?: Set<string> }
@@ -42,10 +33,11 @@ function bind(el: DcEl, type: string) {
 }
 
 /** Preenche um nó do modelo (já clonado) com os valores. */
-function fill(node: Node, scope: Scope): void {
+export function fill(node: Node, scope: Scope): void {
   if (node.nodeType === Node.TEXT_NODE) {
     const t = node.nodeValue ?? "";
-    if (t.includes("{{")) { const v = subst(t, scope); node.nodeValue = v == null ? "" : String(v); }
+    // Em texto, os espaços em volta do campo fazem parte da frase ("<b>rótulo</b> {{ valor }}").
+    if (t.includes("{{")) node.nodeValue = t.replace(HOLE, (_, e: string) => { const v = lookup(e, scope); return v == null ? "" : String(v); });
     return;
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -89,7 +81,7 @@ function fill(node: Node, scope: Scope): void {
 }
 
 /** Leva `to` para dentro de `from` mexendo só no que mudou. */
-function morph(from: Node, to: Node): void {
+export function morph(from: Node, to: Node): void {
   const a = Array.from(from.childNodes), b = Array.from(to.childNodes);
   for (let i = 0; i < b.length; i++) {
     const cur = a[i], next = b[i];
@@ -116,87 +108,4 @@ function adopt(n: Node) {
   const el = n as DcEl;
   if (el.__dcOn) Object.keys(el.__dcOn).forEach((t) => bind(el, t));
   el.querySelectorAll("*").forEach((c) => { const d = c as DcEl; if (d.__dcOn) Object.keys(d.__dcOn).forEach((t) => bind(d, t)); });
-}
-
-const fontsLoaded = new Set<string>();
-
-export interface DcViewProps {
-  /** Conteúdo do .dc.html (de <helmet> até antes de </x-dc>). */
-  source: string;
-  vals: Record<string, unknown>;
-  /** Tamanho do artboard no canvas. */
-  width: number;
-  height: number;
-  /** "width": ocupa a largura e a página rola; "contain": cabe inteiro na janela. */
-  fit: "width" | "contain";
-}
-
-export default function DcView({ source, vals, width, height, fit }: DcViewProps) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const [scale, setScale] = useState(1);
-
-  const parsed = useMemo(() => {
-    const helmet = source.match(/<helmet>([\s\S]*?)<\/helmet>/)?.[1] ?? "";
-    const css = Array.from(helmet.matchAll(/<style>([\s\S]*?)<\/style>/g)).map((m) => m[1]).join("\n");
-    const fonts = Array.from(helmet.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)).map((m) => m[1]);
-    const body = source.replace(/<helmet>[\s\S]*?<\/helmet>/, "").replace(/^[\s\S]*?<x-dc>/, "");
-    const tpl = document.createElement("template");
-    tpl.innerHTML = body;
-    return { css, fonts, tpl };
-  }, [source]);
-
-  // Fontes do canvas: no documento (o @font-face não vale dentro do Shadow DOM).
-  useEffect(() => {
-    for (const href of parsed.fonts) {
-      if (fontsLoaded.has(href)) continue;
-      fontsLoaded.add(href);
-      const l = document.createElement("link");
-      l.rel = "stylesheet"; l.href = href;
-      document.head.appendChild(l);
-    }
-  }, [parsed]);
-
-  useLayoutEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
-    shadow.replaceChildren();
-    const style = document.createElement("style");
-    style.textContent = `:host{display:block}\n.dc-stage{position:absolute;left:0;top:0;transform-origin:0 0}\n${parsed.css}`;
-    const stage = document.createElement("div");
-    stage.className = "dc-stage";
-    stage.style.width = `${width}px`;
-    stage.style.height = `${height}px`;
-    shadow.append(style, stage);
-    rootRef.current = stage;
-  }, [parsed, width, height]);
-
-  useLayoutEffect(() => {
-    const stage = rootRef.current;
-    if (!stage) return;
-    const next = parsed.tpl.content.cloneNode(true) as DocumentFragment;
-    Array.from(next.childNodes).forEach((ch) => fill(ch, [vals]));
-    morph(stage, next);
-  }, [parsed, vals]);
-
-  useLayoutEffect(() => {
-    const measure = () => {
-      const w = window.innerWidth, h = window.innerHeight;
-      setScale(fit === "width" ? w / width : Math.min(w / width, h / height));
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [fit, width, height]);
-
-  useLayoutEffect(() => {
-    if (rootRef.current) rootRef.current.style.transform = `scale(${scale})`;
-  }, [scale, parsed]);
-
-  return (
-    <div style={{ display: "flex", justifyContent: "center", alignItems: fit === "contain" ? "center" : "flex-start", minHeight: "100vh", background: "#100E13" }}>
-      <div ref={hostRef} style={{ position: "relative", width: width * scale, height: height * scale, overflow: "hidden" }} />
-    </div>
-  );
 }
