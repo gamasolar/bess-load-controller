@@ -40,16 +40,40 @@ queryClient.getMutationCache().subscribe(event => {
   }
 });
 
+/** Recarrega uma vez por 30 s (evita laço se o Access devolver outro redirecionamento). */
+function recarregarParaOAccess() {
+  const chave = "bess_recarga_access";
+  const ultima = Number(sessionStorage.getItem(chave) ?? 0);
+  if (Date.now() - ultima < 30_000) return;
+  sessionStorage.setItem(chave, String(Date.now()));
+  window.location.reload();
+}
+
+// Versões antigas do app guardavam respostas de /api/ no cache "api-cache" e
+// mostravam dado velho quando a rede falhava. Apaga de vez nos aparelhos.
+if ("caches" in globalThis) {
+  caches.delete("api-cache").catch(() => undefined);
+}
+
 const trpcClient = trpc.createClient({
   links: [
     httpBatchLink({
       url: "/api/trpc",
       transformer: superjson,
-      fetch(input, init) {
-        return globalThis.fetch(input, {
+      async fetch(input, init) {
+        // `redirect: "manual"`: se o Cloudflare Access redirecionar para o login
+        // dele (sessão de 1 semana vencida), a resposta vem como "opaqueredirect"
+        // em vez de um erro de CORS mudo. Aí recarregamos a página inteira: a
+        // navegação segue o redirecionamento e cai na tela do PIN (22/12).
+        const res = await globalThis.fetch(input, {
           ...(init ?? {}),
           credentials: "include",
+          redirect: "manual",
         });
+        if (res.type === "opaqueredirect" || res.status === 0) {
+          recarregarParaOAccess();
+        }
+        return res;
       },
     }),
   ],

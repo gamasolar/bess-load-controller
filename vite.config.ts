@@ -35,7 +35,11 @@ export default defineConfig({
       },
       workbox: {
         cleanupOutdatedCaches: true, // remove precaches de versões antigas ao ativar a nova
-        navigateFallback: "/index.html",
+        // Sem fallback de navegação pelo precache: a casca do app NÃO pode sair
+        // do cache antes de a rede responder, senão o Cloudflare Access (03/12)
+        // nunca consegue pedir o PIN e o app fica preso numa tela velha
+        // (22/12: celular do Fernando). A navegação é tratada abaixo, rede primeiro.
+        navigateFallback: null,
         // O fallback de navegação (servir /index.html) NUNCA pode pegar as rotas
         // de backend: abrir um PDF de manual ou um arquivo em nova aba é uma
         // navegação, e sem esta lista o service worker devolvia a casca do app
@@ -57,15 +61,16 @@ export default defineConfig({
             options: {
               cacheName: "html-cache",
               networkTimeoutSeconds: 3,
+              // Só HTML de verdade entra no cache: o redirecionamento do Access
+              // (status 0/302) tem de chegar ao navegador, que o segue até o PIN.
+              cacheableResponse: { statuses: [200] },
             },
           },
           {
+            // Dados de /api/ nunca saem do cache: ou vêm da rede ou dão erro.
+            // Num controlador de bombas, dado velho é pior que erro (22/12).
             urlPattern: /\/api\//,
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "api-cache",
-              networkTimeoutSeconds: 5,
-            },
+            handler: "NetworkOnly",
           },
           {
             urlPattern: /\/assets\//,
