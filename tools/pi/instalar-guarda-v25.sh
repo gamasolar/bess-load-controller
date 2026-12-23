@@ -8,7 +8,7 @@
 #    Piscinão (rede 24 h) costuma estar ligado: com --com-carga a rede abre e religa no 1º ciclo (~30 s,
 #    conta 1 partida). Barragem: rodar depois das 19:00 (bombas e poços fora da janela).
 #  · Travas no Pi: relógio confirmado; versão instalada conhecida (v2.2 Barragem, v2.4 Piscinão);
-#    cópia conferida por sha256 (v2.5 = f477a40fd568d233). Backup em /opt/bess/guarda.py.antes-v25.
+#    cópia conferida por sha256 (v2.5 = cc4839d87049698a). Backup em /opt/bess/guarda.py.antes-v25.
 set -e
 case "$1" in
   barragem) H=192.168.88.248 ;;
@@ -18,8 +18,8 @@ esac
 ACAO=instalar; COM=0
 for a in "${@:2}"; do case "$a" in voltar) ACAO=voltar ;; --com-carga) COM=1 ;; esac; done
 D=$(dirname "$(readlink -f "$0")")
-[ "$(sha256sum "$D/guarda.py" | cut -c1-16)" = f477a40fd568d233 ] || { echo "ABORTADO: guarda.py local não é a v2.5 revisada"; exit 1; }
+[ "$(sha256sum "$D/guarda.py" | cut -c1-16)" = cc4839d87049698a ] || { echo "ABORTADO: guarda.py local não é a v2.5 revisada"; exit 1; }
 K="-i $HOME/.ssh/id_bess_pi -o ConnectTimeout=8"
 scp -q $K "$D/guarda.py" gama@$H:/tmp/guarda-v25.py
 scp -q $K "$D/remoto-v25.sh" gama@$H:/tmp/remoto-v25.sh
-ssh -t $K gama@$H "sudo bash /tmp/remoto-v25.sh f477a40fd568d233 $COM $ACAO; rm -f /tmp/remoto-v25.sh /tmp/guarda-v25.py"
+ssh -t $K gama@$H "sudo bash /tmp/remoto-v25.sh cc4839d87049698a $COM $ACAO; rm -f /tmp/remoto-v25.sh /tmp/guarda-v25.py"

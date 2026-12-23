@@ -66,10 +66,12 @@ export interface LeituraPi {
   linha: LinhaGuarda | null;
   ordens: Partial<Record<Carga, OrdemPi>>;
   estadoOrdens: Partial<Record<string, EstadoOrdemPi>>;
+  /** quando a guarda gravou o estado das ordens (ISO); null = nunca gravou */
+  estadoEm: string | null;
 }
 
 export interface CanalPi {
-  ler(slug: string): Promise<LeituraPi>;
+  ler(slug: string, opcoes?: { timeoutMs?: number }): Promise<LeituraPi>;
   gravarOrdens(slug: string, ordens: Partial<Record<Carga, OrdemPi>>): Promise<void>;
 }
 
@@ -134,7 +136,8 @@ export const COMANDO_LEITURA = [
   "cat /home/gama/ordem.json 2>/dev/null",
   "cat /var/lib/bess/ordem.estado.json 2>/dev/null",
   "grep -c ORDEM_ARQ /opt/bess/guarda.py 2>/dev/null",
-  "test -e \"$(systemctl show guarda -p Environment --value | tr ' ' '\\n' | sed -n 's/^MODO_ARQ=//p')\" && echo manual",
+  // sem MODO_ARQ no drop-in a guarda usa o padrão dela; a v2.5 também publica `manual` no estado das ordens
+  "M=$(systemctl show guarda -p Environment --value | tr ' ' '\\n' | sed -n 's/^MODO_ARQ=//p'); test -e \"${M:-/home/gama/bombas-manual}\" && echo manual",
 ].join(`; echo ${SEPARADOR}; `) + "; true"; // `test`/`grep` sem achar saem com 1: não é falha
 
 export function parseLeituraPi(saida: string): LeituraPi {
@@ -151,15 +154,17 @@ export function parseLeituraPi(saida: string): LeituraPi {
       const ok = esquemaOrdemPi.safeParse(o);
       if (ok.success) ordens[c] = ok.data;
     }
-  const est = jsonOuNada(estadoT) as { cargas?: Record<string, EstadoOrdemPi> } | null;
+  const est = jsonOuNada(estadoT) as { cargas?: Record<string, EstadoOrdemPi>; manual?: unknown; em?: unknown } | null;
   return {
     ativa: ativa === "active",
     aceitaOrdens: Number(aceita) > 0,
     regra,
-    manual: manualT === "manual",
+    // a guarda v2.5 diz o modo que ela mesma está usando (chave no quadro ou arquivo); senão, o arquivo
+    manual: typeof est?.manual === "boolean" ? est.manual : manualT === "manual",
     linha: parseLinhaGuarda(linhaT, cargas),
     ordens,
     estadoOrdens: est?.cargas && typeof est.cargas === "object" ? est.cargas : {},
+    estadoEm: typeof est?.em === "string" ? est.em : null,
   };
 }
 
@@ -175,12 +180,16 @@ const esquemaOrdemPi = z.object({
 
 export const ROTULO_CARGA: Record<Carga, string> = { bombas: "bombas", pocos: "rede dos poços" };
 
-/** Amanhã às 06:00 no horário de Brasília (sem horário de verão desde 2019). */
+/** Amanhã às 06:00 no horário de Brasília (sem horário de verão desde 2019), com o fuso escrito:
+ *  "Z" só é aceito pelo fromisoformat do Python a partir da 3.11. */
 export function amanhaAs6(agora: Date): string {
   const brt = new Date(agora.getTime() - 3 * 3600_000);
-  const d = new Date(Date.UTC(brt.getUTCFullYear(), brt.getUTCMonth(), brt.getUTCDate() + 1, 9, 0, 0));
-  return d.toISOString().replace(".000Z", "Z");
+  const d = new Date(Date.UTC(brt.getUTCFullYear(), brt.getUTCMonth(), brt.getUTCDate() + 1));
+  return `${d.toISOString().slice(0, 10)}T06:00:00-03:00`;
 }
+
+/** Situações em que a guarda já não segue a ordem: ao regravar, elas saem do arquivo. */
+const ORDEM_ENCERRADA = new Set(["concluida", "expirada", "invalida"]);
 
 export class ErroOrdem extends Error {
   constructor(
@@ -203,12 +212,23 @@ export function aplicarOrdem(
     throw new ErroOrdem(409, "a guarda desta planta ainda não aceita ordens remotas (precisa da versão 2.5)");
   const regra = leitura.regra[pedido.carga];
   if (!regra) throw new ErroOrdem(400, `esta planta não tem ${ROTULO_CARGA[pedido.carga]} com comando remoto`);
-  const ordens = { ...leitura.ordens };
+  // ordens que a guarda já encerrou não ficam no arquivo: não podem voltar a valer se a memória dela se perder
+  const ordens: Partial<Record<Carga, OrdemPi>> = {};
+  for (const c of CARGAS) {
+    const o = leitura.ordens[c];
+    const est = leitura.estadoOrdens[c];
+    if (o && !(est && est.id === o.id && ORDEM_ENCERRADA.has(est.situacao))) ordens[c] = o;
+  }
   if (pedido.acao === "automatico") {
     delete ordens[pedido.carga];
     return { ordens, ordem: null, resumo: `${ROTULO_CARGA[pedido.carga]} de volta ao automático` };
   }
   if (pedido.acao === "ligar") {
+    if (pedido.carga === "bombas" && leitura.manual)
+      throw new ErroOrdem(
+        409,
+        "as bombas estão fora do automático no local (modo manual, ex. poço ou reservatório baixo): não ligam por ordem; a equipe precisa voltar o modo",
+      );
     const soc = leitura.linha?.soc ?? null;
     if (soc === null) throw new ErroOrdem(409, "sem leitura de SOC da bateria agora; não dá para ligar com segurança");
     if (soc <= regra.desliga)
@@ -258,13 +278,13 @@ export function parsePiHosts(raw: string | undefined): Map<string, string> {
 
 // ── canal real: ssh ao Pi ───────────────────────────────────────────────────
 
-function ssh(host: string, comando: string, entrada?: string): Promise<string> {
+function ssh(host: string, comando: string, entrada?: string, timeoutMs = 20_000): Promise<string> {
   const chave = process.env.PI_SSH_KEY || path.join(os.homedir(), ".ssh", "id_bess_pi");
   return new Promise((resolve, reject) => {
     const filho = execFile(
       "ssh",
       ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=5", "-i", chave, `gama@${host}`, comando],
-      { timeout: 20_000, maxBuffer: 1 << 20 },
+      { timeout: timeoutMs, maxBuffer: 1 << 20 },
       (erro, stdout, stderr) => {
         if (erro) reject(new Error(`ssh ${host}: ${(stderr || erro.message).trim().slice(0, 160)}`));
         else resolve(stdout);
@@ -283,8 +303,8 @@ export function canalSsh(hosts: Map<string, string>): CanalPi {
     return h;
   };
   return {
-    async ler(slug) {
-      return parseLeituraPi(await ssh(host(slug), COMANDO_LEITURA));
+    async ler(slug, opcoes) {
+      return parseLeituraPi(await ssh(host(slug), COMANDO_LEITURA, undefined, opcoes?.timeoutMs));
     },
     async gravarOrdens(slug, ordens) {
       await ssh(
@@ -398,40 +418,58 @@ export async function darOrdem(deps: DepsAgente, pedido: z.infer<typeof esquemaP
   if (!site) throw new ErroOrdem(404, "planta não encontrada");
   const agora = (deps.agora ?? (() => new Date()))();
   const id = `w${agora.getTime().toString(36)}${randomBytes(3).toString("hex")}`;
-  const { ordem, resumo, soc } = await emFila(site.slug, async () => {
+  const r0 = await emFila(site.slug, async () => {
     const leitura = await deps.pi.ler(site.slug);
     const r = aplicarOrdem(leitura, pedido, agora, id);
-    await deps.pi.gravarOrdens(site.slug, r.ordens);
-    return { ...r, soc: leitura.linha?.soc ?? null };
+    // automático numa carga que já estava sem ordem: nada a gravar
+    const nadaAMudar = pedido.acao === "automatico" && !leitura.ordens[pedido.carga] && !leitura.estadoOrdens[pedido.carga];
+    if (!nadaAMudar) await deps.pi.gravarOrdens(site.slug, r.ordens);
+    return { ...r, soc: leitura.linha?.soc ?? null, nadaAMudar, leitura };
   });
-  await deps.registrar(site, { resumo, acao: pedido.acao, carga: pedido.carga, id: ordem?.id ?? null, por: pedido.por, soc });
+  const { ordem, resumo, soc } = r0;
+  if (r0.nadaAMudar)
+    return {
+      ok: true, confirmada: true, resumo: `${ROTULO_CARGA[pedido.carga]} já estava no automático`, ordem: null,
+      estadoAgora: r0.leitura.linha?.estados[pedido.carga] ?? null, situacao: "automatico", motivo: r0.leitura.linha?.motivo ?? null,
+    };
+  // A ordem já está no Pi e vai valer: falha ao registrar ou avisar não vira erro para quem pediu.
+  await deps
+    .registrar(site, { resumo, acao: pedido.acao, carga: pedido.carga, id: ordem?.id ?? null, por: pedido.por, soc })
+    .catch((e) => console.error("[AgenteAPI] registrar a ordem falhou:", e));
   await deps
     .avisar("BESS · ordem pelo WhatsApp", `${site.name}: ${resumo} — pedido de ${pedido.por} (SOC ${soc ?? "?"} %).`)
     .catch(() => undefined);
   // Confirma pela saída real: a guarda registra a ordem (ou a volta ao automático) no ciclo seguinte.
-  const esperar = deps.esperarMs ?? 45_000;
+  const relogio = deps.agora ?? (() => new Date());
+  const prazo = relogio().getTime() + (deps.esperarMs ?? 45_000);
   const passo = deps.intervaloMs ?? 5_000;
   const dormir = deps.dormir ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  const gravadaEm = agora.getTime();
   let ultima: LeituraPi | null = null;
-  for (let gasto = 0; gasto <= esperar; gasto += passo) {
+  for (let tentativas = 0; tentativas < 20; tentativas++) {
     await dormir(passo);
-    ultima = await deps.pi.ler(site.slug).catch(() => null);
-    if (!ultima) continue;
-    const est = ultima.estadoOrdens[pedido.carga];
-    // a guarda escreve o estado de cada carga que tem ordem; sem ordem, a carga some do estado
-    const confirmada = ordem ? est?.id === ordem.id : !est;
-    if (confirmada) {
-      const estado = ultima.linha?.estados[pedido.carga] ?? null;
-      return {
-        ok: true,
-        confirmada: true,
-        resumo,
-        ordem,
-        estadoAgora: estado,
-        situacao: est?.situacao ?? (ordem ? null : "automatico"),
-        motivo: est?.motivo ?? ultima.linha?.motivo ?? null,
-      };
+    ultima = await deps.pi.ler(site.slug, { timeoutMs: 8_000 }).catch(() => null);
+    if (ultima) {
+      const est = ultima.estadoOrdens[pedido.carga];
+      // o estado das ordens tem de ser posterior à gravação (2 s de folga entre os relógios)
+      const novo = ultima.estadoEm !== null && Date.parse(ultima.estadoEm) >= gravadaEm - 2_000;
+      const visto = ordem ? est?.id === ordem.id : novo && !est;
+      if (visto) {
+        const recusada = !!ordem && est?.situacao === "invalida";
+        return {
+          ok: !recusada,
+          confirmada: !recusada,
+          resumo,
+          ordem,
+          estadoAgora: ultima.linha?.estados[pedido.carga] ?? null,
+          situacao: est?.situacao ?? (ordem ? null : "automatico"),
+          motivo: recusada
+            ? "a guarda do Pi não aceitou a ordem (inválida); nada mudou, avisar a equipe"
+            : (est?.motivo ?? ultima.linha?.motivo ?? null),
+        };
+      }
     }
+    if (relogio().getTime() >= prazo) break;
   }
   return {
     ok: true,

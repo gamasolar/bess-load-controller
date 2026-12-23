@@ -47,6 +47,9 @@ Ordem remota (v2.5, 23/12/2026) — o cliente pelo WhatsApp (gama-agentes docs/1
               partidas, e fica ligada até o PISO da regra da carga (o mesmo SOC de desliga). No piso
               desliga, a ordem acaba (o id vai para a lista de concluídas) e a regra volta a mandar.
   · desligar: desligada até "ate" (ISO com fuso; depois a regra volta) ou, sem "ate", até nova ordem.
+  Bombas fora do automático (modo manual: poço/reservatório baixo) não ligam nem por ordem. Uma ordem de
+  ligar vale no máximo ORDEM_LIGAR_MAX_H (24 h) desde "em": depois expira (protege contra ordem velha
+  que voltasse a valer se a memória das concluídas se perdesse).
   Continua valendo por cima de qualquer ordem: relógio sem confirmação não liga nada; leitura inválida
   segue a tolerância de TOLERA_LEITURA_S e depois desliga; dead-man de 300 s; partida com relés
   abertos. Duas cargas não partem no mesmo ciclo por ordem (a segunda espera 30 s). Ordem ilegível,
@@ -68,6 +71,7 @@ VERSAO = "v2.5-20261223"
 ORDEM_ARQ = os.environ.get("ORDEM_ARQ", "/home/gama/ordem.json")
 ORDEM_ESTADO_ARQ = os.environ.get("ORDEM_ESTADO_ARQ", "/var/lib/bess/ordem.estado.json")
 ACOES_ORDEM = ("ligar", "desligar")
+ORDEM_LIGAR_MAX_H = float(os.environ.get("ORDEM_LIGAR_MAX_H", "24"))
 MAX_CONCLUIDAS = 50
 
 
@@ -195,7 +199,10 @@ def ler_ordens(caminho: str = None):
 
 def _quando(texto):
     """ISO 8601 com fuso → datetime com fuso; sem fuso vale a hora local do Pi."""
-    t = datetime.datetime.fromisoformat(str(texto))
+    t = str(texto).strip()
+    if t.endswith("Z"):                 # fromisoformat só aceita "Z" a partir do Python 3.11
+        t = t[:-1] + "+00:00"
+    t = datetime.datetime.fromisoformat(t)
     return t if t.tzinfo else t.astimezone()
 
 
@@ -213,6 +220,13 @@ def ordem_vigente(ordem, agora: datetime.datetime, concluidas):
         except Exception:
             return None, "invalida"
         if ordem["acao"] == "desligar" and agora >= ate:
+            return None, "expirada"
+    if ordem["acao"] == "ligar":
+        try:
+            em = _quando(ordem.get("em"))
+        except Exception:
+            return None, "invalida"     # ligar sem hora não tem prazo: não vale
+        if (agora - em).total_seconds() > ORDEM_LIGAR_MAX_H * 3600:
             return None, "expirada"
     return ordem, "vigente"
 
@@ -317,11 +331,16 @@ def carregar_estado() -> dict:
 
 
 def salvar_estado(e: dict):
+    """Grava num temporário e troca: uma queda de energia no meio não deixa o arquivo pela metade."""
     os.makedirs(os.path.dirname(ESTADO_ARQ), exist_ok=True)
-    with open(ESTADO_ARQ, "w") as f:
+    tmp = ESTADO_ARQ + ".tmp"
+    with open(tmp, "w") as f:
         json.dump({"ultima_manobra_s": e["bombas"],
                    "pocos": {"ultima_manobra_s": e["pocos"], "dia": e["pocos_dia"], "partidas": e["pocos_partidas"]},
                    "ordens_concluidas": e.get("concluidas", [])[-MAX_CONCLUIDAS:]}, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, ESTADO_ARQ)
 
 
 def main():
@@ -383,6 +402,8 @@ def main():
             concluiu = False
             if not relogio:
                 novo, motivo = "OFF", "relógio do Pi sem confirmação pela internet"
+            elif ordem is not None and ordem["acao"] == "ligar" and manual and r is BOMBAS:
+                novo, motivo = "OFF", f"ordem {ordem['id']}: bombas fora do automático (manual), não ligam por ordem"
             elif ordem is not None and ordem["acao"] == "desligar":
                 novo, motivo, _ = decidir_ordem(ordem, r.para, soc if ok else None, ok)
             elif ordem is not None and not ok and segurar(estado[r.nome], t0, ultima_leitura_ok_s):
@@ -427,10 +448,11 @@ def main():
             acoes.append(f"{r.nome[0].upper()}:{acao}")
         if mudou:
             salvar_estado(mem)
-        if estado_ordens != estado_ordens_antes:
+        if (estado_ordens, manual) != estado_ordens_antes:
             try:
-                gravar_estado_ordens({"em": agora_tz.isoformat(timespec="seconds"), "versao": VERSAO, "cargas": estado_ordens})
-                estado_ordens_antes = estado_ordens
+                gravar_estado_ordens({"em": agora_tz.isoformat(timespec="seconds"), "versao": VERSAO,
+                                      "manual": manual, "cargas": estado_ordens})
+                estado_ordens_antes = (estado_ordens, manual)
             except Exception as e:
                 partes.append(f"estado das ordens: {str(e)[:40]}")
         try:
