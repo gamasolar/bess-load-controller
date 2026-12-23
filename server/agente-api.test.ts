@@ -65,10 +65,11 @@ describe("regra da ordem", () => {
   const agora = new Date("2026-12-23T15:00:00Z"); // 12:00 em Brasília
 
   it("desligar até amanhã grava 06:00 de Brasília do dia seguinte", () => {
-    expect(amanhaAs6(agora)).toBe("2026-12-24T09:00:00Z");
-    expect(amanhaAs6(new Date("2026-12-24T02:30:00Z"))).toBe("2026-12-24T09:00:00Z"); // 23:30 do dia 23
+    expect(amanhaAs6(agora)).toBe("2026-12-24T06:00:00-03:00");
+    expect(amanhaAs6(new Date("2026-12-24T02:30:00Z"))).toBe("2026-12-24T06:00:00-03:00"); // 23:30 do dia 23
+    expect(amanhaAs6(new Date("2026-12-31T20:00:00Z"))).toBe("2027-01-01T06:00:00-03:00"); // virada do ano
     const r = aplicarOrdem(leitura(), { carga: "bombas", acao: "desligar", por: "Daniel" }, agora, "o1");
-    expect(r.ordem).toMatchObject({ acao: "desligar", ate: "2026-12-24T09:00:00Z" });
+    expect(r.ordem).toMatchObject({ acao: "desligar", ate: "2026-12-24T06:00:00-03:00" });
     expect(r.resumo).toContain("até amanhã às 06:00");
   });
   it("desligar até nova ordem não tem prazo", () => {
@@ -88,6 +89,34 @@ describe("regra da ordem", () => {
     l.ordens = { bombas: { acao: "desligar", id: "a", por: "", em: "", ate: null }, pocos: { acao: "ligar", id: "b", por: "", em: "", ate: null } };
     const r = aplicarOrdem(l, { carga: "bombas", acao: "automatico", por: "D" }, agora, "o6");
     expect(r.ordens).toEqual({ pocos: l.ordens.pocos });
+  });
+  it("bombas no manual do local (poço baixo) não ligam por ordem; desligar segue valendo", () => {
+    const l = { ...leitura(), manual: true };
+    expect(() => aplicarOrdem(l, { carga: "bombas", acao: "ligar", por: "D" }, agora, "m1")).toThrow(/manual/);
+    expect(aplicarOrdem(l, { carga: "pocos", acao: "ligar", por: "D" }, agora, "m2").ordem?.acao).toBe("ligar");
+    expect(aplicarOrdem(l, { carga: "bombas", acao: "desligar", por: "D" }, agora, "m3").ordem?.acao).toBe("desligar");
+  });
+  it("ao regravar, ordens que a guarda já encerrou saem do arquivo", () => {
+    const l = leitura();
+    l.ordens = {
+      bombas: { acao: "ligar", id: "velha", por: "", em: "", ate: null },
+      pocos: { acao: "desligar", id: "viva", por: "", em: "", ate: null },
+    };
+    l.estadoOrdens = { bombas: { id: "velha", situacao: "concluida" }, pocos: { id: "viva", situacao: "vigente" } };
+    const r = aplicarOrdem(l, { carga: "pocos", acao: "automatico", por: "D" }, agora, "x");
+    expect(r.ordens).toEqual({});
+    const r2 = aplicarOrdem(l, { carga: "bombas", acao: "desligar", por: "D" }, agora, "y");
+    expect(Object.keys(r2.ordens).sort()).toEqual(["bombas", "pocos"]);
+    expect(r2.ordens.bombas?.id).toBe("y");
+  });
+  it("modo manual: vale o que a guarda publica; sem isso, o arquivo", () => {
+    const partes = saidaBarragem.split(SEP);
+    partes[4] = JSON.stringify({ em: "2026-12-23T12:00:00-03:00", manual: true, cargas: {} });
+    expect(parseLeituraPi(partes.join(SEP)).manual).toBe(true);
+    expect(parseLeituraPi(partes.join(SEP)).estadoEm).toBe("2026-12-23T12:00:00-03:00");
+    partes[4] = ""; partes[6] = "manual";
+    expect(parseLeituraPi(partes.join(SEP)).manual).toBe(true);
+    expect(COMANDO_LEITURA).toContain("${M:-/home/gama/bombas-manual}");
   });
   it("recusa carga inexistente, guarda parada e guarda antiga", () => {
     const pisc = { ...leitura(), regra: { pocos: leitura().regra.pocos } };
@@ -119,23 +148,26 @@ describe("serviço com Pi falso", () => {
     process.env.AGENTE_SITES_POR_CONTATO = envAntes;
   });
 
-  function montar(opcoes: { confirma?: boolean } = {}) {
+  function montar(opcoes: { confirma?: boolean; situacao?: string; registrarFalha?: boolean } = {}) {
     let ordens: Partial<Record<"bombas" | "pocos", OrdemPi>> = {};
     let estadoOrdens: LeituraPi["estadoOrdens"] = {};
+    let estadoEm: string | null = null;
     const gravadas: unknown[] = [];
     const registros: unknown[] = [];
     const avisos: string[] = [];
     const pi: CanalPi = {
       async ler(slug) {
         if (slug !== "barragem") throw new Error("ssh: sem rota");
-        return { ...parseLeituraPi(saidaBarragem), ordens, estadoOrdens };
+        return { ...parseLeituraPi(saidaBarragem), ordens, estadoOrdens, estadoEm };
       },
       async gravarOrdens(_slug, o) {
         gravadas.push(o);
         ordens = o;
         if (opcoes.confirma !== false) {
           estadoOrdens = {};
-          for (const [c, v] of Object.entries(o)) if (v) estadoOrdens[c] = { id: v.id, acao: v.acao, situacao: "vigente", motivo: `ordem ${v.id}` };
+          estadoEm = "2026-12-23T12:00:30-03:00";
+          for (const [c, v] of Object.entries(o))
+            if (v) estadoOrdens[c] = { id: v.id, acao: v.acao, situacao: opcoes.situacao ?? "vigente", motivo: `ordem ${v.id}` };
         }
       },
     };
@@ -148,6 +180,7 @@ describe("serviço com Pi falso", () => {
       ],
       extras: async () => ({ alarmesAbertos: [] }),
       registrar: async (_s, o) => {
+        if (opcoes.registrarFalha) throw new Error("banco fora");
         registros.push(o);
       },
       avisar: async (_t, texto) => {
@@ -176,7 +209,7 @@ describe("serviço com Pi falso", () => {
     const { deps, gravadas, registros, avisos } = montar();
     const r = await darOrdem(deps, { contato: "daniel", site: "barragem", carga: "bombas", acao: "desligar", por: "Daniel Medeiros (WhatsApp)" });
     expect(r.confirmada).toBe(true);
-    expect(r.ordem?.ate).toBe("2026-12-24T09:00:00Z");
+    expect(r.ordem?.ate).toBe("2026-12-24T06:00:00-03:00");
     expect(gravadas).toHaveLength(1);
     expect(registros).toHaveLength(1);
     expect(avisos[0]).toContain("desligar bombas até amanhã às 06:00");
@@ -187,6 +220,38 @@ describe("serviço com Pi falso", () => {
     const r = await darOrdem(deps, { contato: "daniel", site: "barragem", carga: "pocos", acao: "ligar", por: "D" });
     expect(r.confirmada).toBe(false);
     expect(r.motivo).toContain("ainda não confirmou");
+  });
+
+  it("falha ao registrar não vira erro: a ordem já está no Pi", async () => {
+    const { deps, gravadas } = montar({ registrarFalha: true });
+    const r = await darOrdem(deps, { contato: "daniel", site: "barragem", carga: "bombas", acao: "desligar", por: "D" });
+    expect(r.ok && r.confirmada).toBe(true);
+    expect(gravadas).toHaveLength(1);
+  });
+
+  it("guarda que marca a ordem como inválida: não confirmada e ok=false", async () => {
+    const { deps } = montar({ situacao: "invalida" });
+    const r = await darOrdem(deps, { contato: "daniel", site: "barragem", carga: "pocos", acao: "desligar", prazo: "nova-ordem", por: "D" });
+    expect(r.ok).toBe(false);
+    expect(r.confirmada).toBe(false);
+    expect(r.motivo).toContain("não aceitou");
+  });
+
+  it("automático numa carga sem ordem: não grava nada", async () => {
+    const { deps, gravadas } = montar();
+    const r = await darOrdem(deps, { contato: "daniel", site: "barragem", carga: "pocos", acao: "automatico", por: "D" });
+    expect(r.confirmada).toBe(true);
+    expect(r.resumo).toContain("já estava no automático");
+    expect(gravadas).toHaveLength(0);
+  });
+
+  it("automático depois de uma ordem: confirma só com o estado regravado pela guarda", async () => {
+    const { deps, gravadas } = montar();
+    await darOrdem(deps, { contato: "daniel", site: "barragem", carga: "bombas", acao: "desligar", por: "D" });
+    const r = await darOrdem(deps, { contato: "daniel", site: "barragem", carga: "bombas", acao: "automatico", por: "D" });
+    expect(gravadas.at(-1)).toEqual({});
+    expect(r.confirmada).toBe(true);
+    expect(r.situacao).toBe("automatico");
   });
 
   it("planta de outro dono é recusada antes de tocar no Pi", async () => {
