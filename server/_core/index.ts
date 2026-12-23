@@ -14,12 +14,14 @@ import { startPumpDailyJob } from "../pump-daily-job";
 import { getFusionSolarClient, isFusionSolarConfigured, setRawKpiListener } from "../fusionsolar";
 import { captureFusionSolarKpi, isTelemetryCaptureEnabled } from "../telemetry-capture";
 import { HUAWEI_ALARM_FIRST_DELAY_MS, HUAWEI_ALARM_INTERVAL_MS, isHuaweiAlarmPollingEnabled, sweepHuaweiAlarms } from "../huawei-alarms";
-import { addEvent, closeAlarmsByType, getActiveAlarms, getAllSites, getReadings, openAlarmIfMissing } from "../db";
+import { addEvent, closeAlarmsByType, getActiveAlarms, getAllSites, getReadings, openAlarmIfMissing, recordAction } from "../db";
 import { energyAlarmConfigFromEnv, isEnergyAlertsEnabled, sweepEnergyAlarms } from "../energy-alarm";
 import { getSiteRuntimeState } from "../control-engine";
 import { notifyOwner } from "./notification";
 import { registerCameraRoutes } from "../camera-routes";
 import { registerManualRoutes } from "../manuals-routes";
+import { canalSsh, parsePiHosts, registerAgenteRoutes } from "../agente-api";
+import { getLiveSnapshot } from "../smartlogger-live";
 import { getCameraStreamer, isCameraStreamingEnabled } from "../camera-stream";
 import { listCameras } from "../camera-store";
 import { startSmartloggerLive } from "../smartlogger-live";
@@ -76,6 +78,45 @@ async function startServer() {
 
   // Biblioteca de manuais: serve o PDF por id, com login
   registerManualRoutes(app, getStorageRoot());
+
+  // Agente de WhatsApp (cliente dono da planta): estado e ordens às cargas pela guarda do Pi
+  registerAgenteRoutes(app, () => ({
+    pi: canalSsh(parsePiHosts(process.env.PI_HOSTS)),
+    sites: async () => (await getAllSites()).map((s) => ({ id: s.id, slug: s.slug, name: s.name })),
+    extras: async (site) => {
+      const live = getLiveSnapshot(site.slug);
+      const fresco = live?.ok && Date.now() - live.readAt.getTime() < 5 * 60_000;
+      const alarmes = await getActiveAlarms(site.id);
+      return {
+        leituraDireta: fresco
+          ? {
+              lidaEm: live.readAt.toISOString(),
+              socPct: live.values.soc ?? null,
+              bateriaKw: live.values.essPowerKw ?? null,
+              bateriaSinal: "positivo = descarregando",
+              solarKw: live.values.pvPowerKw ?? null,
+              cargaKw: live.values.loadKw ?? null,
+              energiaDisponivelKwh: live.values.dischargeableKwh ?? null,
+            }
+          : null,
+        alarmesAbertos: alarmes.slice(0, 10).map((a) => ({
+          gravidade: a.severity, tipo: a.type, descricao: a.description, desde: a.openedAt,
+        })),
+      };
+    },
+    registrar: async (site, o) => {
+      const acao = o.acao === "ligar" ? "TURN_ON" : o.acao === "desligar" ? "TURN_OFF" : "MODE_CHANGE";
+      await recordAction({
+        siteId: site.id, source: "MANUAL", action: acao, socAtTime: o.soc,
+        reason: `Ordem pelo WhatsApp: ${o.resumo} (${o.por})`,
+        metadata: { canal: "whatsapp", carga: o.carga, ordemId: o.id, userName: o.por },
+      });
+      await addEvent(site.id, "ORDEM_REMOTA", `Ordem pelo WhatsApp: ${o.resumo} — ${o.por}`);
+    },
+    avisar: async (titulo, texto) => {
+      await notifyOwner({ title: titulo, content: texto });
+    },
+  }));
 
   // tRPC API
   app.use(
