@@ -43,12 +43,14 @@ export function useAgora(): number {
 /**
  * Dado de uma consulta ao vivo com `ageMs` corrigido para agora. Uso:
  * `const sl = useVivo(trpc.bess.liveSmartlogger.useQuery(...))`, no lugar de `.data`.
+ * Devolve o mesmo tipo de `.data` (o tipo é tirado da consulta inteira, porque o resultado do useQuery é
+ * uma união de estados e o TypeScript não infere o tipo do dado a partir de um campo dela).
  */
-export function useVivo<T extends { ageMs?: number | null }>(q: { data: T | null | undefined; dataUpdatedAt: number }): T | null | undefined {
+export function useVivo<Q extends { data: unknown; dataUpdatedAt: number }>(q: Q): Q["data"] {
   const agora = useAgora();
-  const dado = q.data, recebidoEm = q.dataUpdatedAt;
+  const dado = q.data as { ageMs?: number | null } | null | undefined, recebidoEm = q.dataUpdatedAt;
   return useMemo(
     () => (dado && typeof dado.ageMs === "number" ? { ...dado, ageMs: idadeAgora(dado.ageMs, recebidoEm, agora) } : dado),
     [dado, recebidoEm, agora],
-  );
+  ) as Q["data"];
 }
