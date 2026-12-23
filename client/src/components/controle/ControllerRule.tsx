@@ -4,6 +4,7 @@
  */
 import { useEffect, useState, type CSSProperties } from "react";
 import { trpc } from "@/lib/trpc";
+import { useVivo } from "@/lib/vivo";
 import { controllerNext, kwhPerPctFor, type NextAction } from "@/lib/controller-next";
 
 export type RuleQuery = NonNullable<ReturnType<typeof useControllerRule>["data"]>;
@@ -11,7 +12,9 @@ export type Rule = NonNullable<RuleQuery["rule"]>;
 
 /** null = a planta não tem controlador que informe a regra; usar o bess_config como antes. */
 export function useControllerRule(slug: string) {
-  return trpc.bess.controllerRule.useQuery({ slug }, { refetchInterval: 60_000, retry: false });
+  // useVivo: a idade da regra (ageMs) continua andando se o navegador perder a conexão; sem isso a última
+  // resposta guardada pareceria recente para sempre e a regra nunca viraria "sem leitura".
+  return { data: useVivo(trpc.bess.controllerRule.useQuery({ slug }, { refetchInterval: 60_000, retry: false })) };
 }
 
 const STALE_MS = 5 * 60_000;
@@ -91,8 +94,8 @@ const PUMP_ON_KW = 30;
  */
 export function useControllerNext(slug: string): { q: RuleQuery | null | undefined; items: NextAction[] | null } {
   const q = useControllerRule(slug).data;
-  const sl = trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 30_000, retry: false, enabled: q != null }).data;
-  const wave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false, enabled: q != null }).data;
+  const sl = useVivo(trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 30_000, retry: false, enabled: q != null }));
+  const wave = useVivo(trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false, enabled: q != null }));
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   if (!q || !q.rule || ruleIsStale(q)) return { q, items: null };

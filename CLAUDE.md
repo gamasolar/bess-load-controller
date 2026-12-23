@@ -563,6 +563,10 @@ sudo systemctl restart cloudflared
 
 - **Só leitura.** Os botões Ligar/Desligar aparecem **desabilitados** e `e-vals.ts` não expõe função de comando. Quem comanda é o controlador da usina. Ligar o comando pelo painel é a Fase 2 (§7, item 12b) e exige autorização do operador.
 - **Leitura velha não vira afirmação.** Leitura direta vale por 30 s; a da nuvem, por 20 min. Passou disso, o título diz "Sem leitura recente da usina", os fluxos param e os mostradores mostram "sem leitura".
+- **A idade da leitura anda no navegador.** As rotas ao vivo devolvem `ageMs` medido pelo servidor; se o navegador perde a conexão, a última resposta fica guardada e esse número congela. Por isso toda consulta ao vivo passa por `useVivo` (`client/src/lib/vivo.ts`), que soma o tempo desde que a resposta chegou. Consulta ao vivo nova: `useVivo(trpc...useQuery(...))`, nunca `.data` direto com `ageMs < ...`. Vale também para `ControllerRule.tsx`.
+- **Sem leitura não é zero nem desligado.** Carga sem retorno do contator e sem leitura do consumo fica com estado desconhecido (`on: null`) e a tela diz "Sem leitura do consumo". Dia sem leitura das horas de bomba mostra "–" e "sem leitura de hoje", não "0 min". Faixa do dia sem consumo lido fica apagada.
+- **Bateria desligada.** Leitura direta respondendo com o conversor parado (`pcsRunning = 0`, mesma regra de `server/pump-hours.ts`) vira título e selo "Bateria desligada". Sem isso o selo diz só "Ao vivo", que fala da leitura, não da usina.
+- **Por equipamento vem da nuvem.** Potência por inversor, carga por bateria e energia do dia só aparecem com a leitura da nuvem de até 20 min; o total ao lado é o da leitura direta.
 - **Carga ligada:** retorno do contator quando a entrada está cabeada; senão, o consumo total da planta, com a **mesma regra** de `PUMP_LOADS` em `server/pump-hours.ts` (`LIGADA` em `e-vals.ts`). O teste compara as duas de 0 a 130 kW; se mudar uma, mude a outra.
 - O consumo medido é o total da planta. Só vira "kW da carga" quando ela é a única ligada; senão a tela diz só "ligada".
 - Tema claro/escuro: escolha no navegador (`localStorage["bess-tema"]`); sem escolha, escuro no monitor e claro no celular.
@@ -572,7 +576,7 @@ sudo systemctl restart cloudflared
 
 **O que os fronts antigos tinham e o E não tem** (decisão a tomar com o operador, se fizer falta): previsão do tempo (`bess.weather`), ciclos da bateria (`telemetry.cycles`), estatística antiga de bomba (`bess.pumpStats`, trocada pelas horas de bomba) e o botão de ligar/desligar pela via antiga (`bess.command`, que falava com o dispositivo aposentado). As rotas do servidor continuam lá, sem uso pelo front.
 
-**Pendências do front.** (1) Login, Câmeras e Configurações ainda no tema antigo. (2) Posição dos marcadores sobre a foto é ilustrativa e fixa em `e-vals.ts` (`ARTE`). (3) Dependências que só os fronts removidos usavam continuam no `package.json` (tirar exige regenerar o lockfile). (4) Fase 2 do comando.
+**Pendências do front.** (0) "Hoje" e a meia-noite do gráfico do dia usam o fuso do navegador, não o da planta: aberto de outro fuso, as horas de hoje podem aparecer como "sem leitura" perto da virada do dia. (1) Login, Câmeras e Configurações ainda no tema antigo. (2) Posição dos marcadores sobre a foto é ilustrativa e fixa em `e-vals.ts` (`ARTE`). (3) Dependências que só os fronts removidos usavam continuam no `package.json` (tirar exige regenerar o lockfile). (4) Fase 2 do comando.
 
 ---
 

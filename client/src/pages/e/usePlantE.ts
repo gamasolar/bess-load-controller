@@ -5,13 +5,14 @@
  * (camada 1, a cada 10 s); a nuvem (camada 2) entra quando a direta falta e para o que só ela tem
  * (inversores, entradas, saúde da bateria, energia do dia). Nada do laço de controle é tocado.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { trpc } from "@/lib/trpc";
-import { useControllerNext } from "@/components/controle/ControllerRule";
+import { useAgora, useVivo } from "@/lib/vivo";
+import { ctlHistItems, useControllerActions, useControllerNext } from "@/components/controle/ControllerRule";
 import { LIGADA, type Contator, type InvData, type PlantChip, type PlantData, type PumpLoad } from "./e-vals";
 
 type Point = { rawKey: string; value: number | string | null };
-type Device = { kind: string; name: string | null; points: Point[] };
+type Device = { kind: string; name: string | null; ageSeconds?: number | null; points: Point[] };
 export type Slug = "barragem" | "piscinao";
 
 /** O que o servidor não informa por planta: nome das cargas e a chave de cada uma. */
@@ -82,22 +83,26 @@ export function usePlants(): PlantChip[] {
 /** undefined = carregando; null = planta não encontrada. */
 export function usePlantE(slug: Slug): PlantData | null | undefined {
   const status = trpc.bess.getSiteStatus.useQuery({ slug }, { refetchInterval: 30_000 }).data;
-  const tele = trpc.telemetry.site.useQuery({ slug }, { refetchInterval: 60_000, retry: false }).data;
-  const sl = trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
-  const wave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
+  const teleQ = trpc.telemetry.site.useQuery({ slug }, { refetchInterval: 60_000, retry: false });
+  const tele = teleQ.data, teleAt = teleQ.dataUpdatedAt;
+  // useVivo: a idade das leituras ao vivo continua andando mesmo se o navegador perder a conexão.
+  const sl = useVivo(trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 10_000, retry: false }));
+  const wave = useVivo(trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }));
   const { q: ruleQ, items } = useControllerNext(slug);
   // A lista vem nova a cada desenho; só troca quando o texto muda, para a tela não redesenhar à toa.
   const nextKey = items ? JSON.stringify(items.map((a) => [a.key, a.text])) : null;
   const next = useMemo(() => (items ? items.map((a) => ({ key: a.key as string, text: a.text })) : null), [nextKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const alarmsAll = trpc.bess.alarms.useQuery({ slug }, { refetchInterval: 60_000 }).data;
   const actions = trpc.bess.getActions.useQuery({ slug, limit: 4 }, { refetchInterval: 60_000 }).data;
+  // Manobras do controlador da usina (quem liga e desliga de fato onde ele existe): a mesma consulta da tela de Regras.
+  const ctlActs = useControllerActions(slug, 2, ruleQ != null).data;
   const hist = trpc.bess.energyHistory.useQuery({ slug, days: 1 }, { refetchInterval: 5 * 60_000 }).data;
   // 30 dias: a mesma consulta da tela de Histórico (o servidor guarda o resultado por 5 min).
-  const ph = trpc.bess.pumpHours.useQuery({ slug, days: 30 }, { refetchInterval: 5 * 60_000, retry: false }).data;
+  const phQ = trpc.bess.pumpHours.useQuery({ slug, days: 30 }, { refetchInterval: 5 * 60_000, retry: false });
+  const ph = phQ.data, phAt = phQ.dataUpdatedAt;
 
   // Relógio da tela: a idade da leitura anda mesmo sem dado novo.
-  const [tick, setTick] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => setTick(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  const tick = useAgora();
 
   return useMemo(() => {
     if (status === undefined) return undefined;
@@ -109,14 +114,17 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
     const ess = devices.filter((d) => d.kind === "ess").sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const invDev = devices.filter((d) => d.kind === "inverter").sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const fresh = !!sl && sl.ok && sl.ageMs < 30_000;
+    // Leituras por equipamento vêm da nuvem (a cada ~15 min). Velhas, não entram ao lado de um total ao vivo.
+    const cloudAge = (d: Device) => (d.ageSeconds == null ? Infinity : d.ageSeconds * 1000 + Math.max(0, tick - teleAt));
+    const cloudOk = invDev.length + ess.length > 0 && [...invDev, ...ess].every((d) => cloudAge(d) <= 20 * 60_000);
     const slEss = fresh ? nn(sl!.essPowerKw) : null;
     const soc = (fresh ? nn(sl!.soc) : null) ?? nn(status.derived.soc) ?? nn(status.state.currentSoc);
     const pv = (fresh ? nn(sl!.pvPowerKw) : null) ?? nn(status.state.currentPvPower);
     // Direta: negativo carregando (conferido 05/12). Na tela, + carrega.
     const bat = (slEss != null ? -slEss : null) ?? nn(status.state.currentBatteryPower);
     const load = (fresh ? nn(sl!.loadKw) : null) ?? nn(status.state.currentLoadPower);
-    const busV = (fresh ? nn(sl!.voltageAbV) : null) ?? (invDev.length ? pt(invDev[0], "ab_u") : null);
-    const busHz = invDev.length ? pt(invDev[0], "elec_freq") : null;
+    const busV = (fresh ? nn(sl!.voltageAbV) : null) ?? (cloudOk && invDev.length ? pt(invDev[0], "ab_u") : null);
+    const busHz = cloudOk && invDev.length ? pt(invDev[0], "elec_freq") : null;
     const sum = (list: Device[], key: string) => { const v = list.map((d) => pt(d, key)).filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
     const sohs = ess.map((d) => pt(d, "battery_soh")).filter((x): x is number => x != null);
     const socs = ess.map((d) => pt(d, "battery_soc")).filter((x): x is number => x != null);
@@ -140,11 +148,12 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
 
     // Ligada: retorno do contator quando existe; senão, o consumo medido (mesma regra das horas de bomba).
     const pumpCount = status.site.pumpCount ?? 1, plural = cfg.bomba.sys && pumpCount > 1;
-    const aOn = k1 === "fechado" ? true : k1 === "aberto" ? false : load != null && on.a(load);
+    // null = sem como saber (sem retorno e sem leitura do consumo): a tela não chama isso de "desligada".
+    const aOn = k1 === "fechado" ? true : k1 === "aberto" ? false : load != null ? on.a(load) : null;
     const bOn = redeK === "fechado" ? true : redeK === "aberto" ? false : on.b && load != null ? on.b(load) : null;
     // O consumo medido é o total da planta: só vira número de uma carga quando ela é a única ligada.
-    const aKw = aOn && bOn !== true ? load : null;
-    const bKw = bOn === true && !aOn && on.b ? load : null;
+    const aKw = aOn === true && bOn !== true ? load : null;
+    const bKw = bOn === true && aOn === false && on.b ? load : null;
 
     const alarms = (alarmsAll ?? []).filter((a) => a.active);
     const first = alarms[0];
@@ -165,6 +174,8 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
 
     const data: PlantData = {
       slug, name: plantName(status.site.name), now, fresh,
+      // Conversor da bateria parado com a leitura respondendo = bateria desligada (mesma regra de server/pump-hours.ts).
+      batOff: fresh && nn(sl!.pcsRunning) === 0, cloudOk,
       readAt: fresh ? new Date(sl!.readAt) : status.state.lastTelemetryAt ? new Date(status.state.lastTelemetryAt) : null,
       soc, socs, units: Math.max(1, ess.length || 1),
       floor: rule ? rule.pumps.off : status.config.socMinDesliga, religa: rule ? rule.pumps.on : status.config.socMinReliga,
@@ -174,7 +185,7 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
       next,
       pv, bat, load, busV, busHz,
       availKwh: fresh ? nn(sl!.dischargeableKwh) : null,
-      genKwh: sum(invDev, "day_cap"), peakKw: peaks.length ? Math.max(...peaks) : null,
+      genKwh: cloudOk ? sum(invDev, "day_cap") : null, peakKw: peaks.length ? Math.max(...peaks) : null,
       soh: sohs.length ? sohs.map((v) => Math.round(v) + "%").join(" e ") : null,
       invs: invDev.map(inverter), series, stepMin: step,
       bomba: {
@@ -186,13 +197,16 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
       loggerOk: fresh,
       alarmCount: alarms.length,
       alarmText: alarmText.length > 140 ? alarmText.slice(0, 139) + "…" : alarmText,
-      log: (actions ?? []).map((a) => ({
-        when: when(a.timestamp, now),
-        what: (ACT[a.action] ?? a.action) + (a.action === "TURN_ON" || a.action === "TURN_OFF" ? (plural ? " as bombas" : " a bomba") : ""),
-        note: SRC[a.source] ?? String(a.source ?? ""),
-      })),
-      pump: ph ? { rule: ph.rule, loads } : null,
+      log: [
+        ...(actions ?? []).map((a) => ({
+          at: new Date(a.timestamp).getTime(),
+          what: (ACT[a.action] ?? a.action) + (a.action === "TURN_ON" || a.action === "TURN_OFF" ? (plural ? " as bombas" : " a bomba") : ""),
+          note: SRC[a.source] ?? String(a.source ?? ""),
+        })),
+        ...ctlHistItems(slug, ctlActs).map((c) => ({ at: c.at, what: c.what, note: "controlador da usina" })),
+      ].sort((x, y) => y.at - x.at).slice(0, 4).map((x) => ({ when: when(new Date(x.at), now), what: x.what, note: x.note })),
+      pump: ph ? { rule: ph.rule, loads, at: phAt } : null,
     };
     return data;
-  }, [slug, status, tele, sl, wave, ruleQ, next, alarmsAll, actions, hist, ph, tick]);
+  }, [slug, status, tele, teleAt, sl, wave, ruleQ, next, alarmsAll, actions, ctlActs, hist, ph, phAt, tick]);
 }

@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../server/routers";
 import { trpc } from "@/lib/trpc";
+import { useVivo } from "@/lib/vivo";
 import { useAuth } from "@/_core/hooks/useAuth";
 import PumpHours from "./PumpHours";
 import { Barra, useFundo, useNav } from "./e-tela";
@@ -73,7 +74,7 @@ function Controle({ slug }: { slug: string }) {
   const utils = trpc.useUtils();
   const s = trpc.bess.getSiteStatus.useQuery({ slug }, { refetchInterval: 30_000 }).data;
   const ruleQ = useControllerRule(slug).data;
-  const wave = trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
+  const wave = useVivo(trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }));
   const actions = trpc.bess.getActions.useQuery({ slug, limit: 30 }, { refetchInterval: 60_000 }).data ?? [];
   const ctlActs = useControllerActions(slug, 2, ruleQ != null).data;
   const refresh = () => { utils.bess.getSiteStatus.invalidate({ slug }); utils.bess.getActions.invalidate({ slug }); };
@@ -403,7 +404,7 @@ function show(p: Point): string {
 }
 
 function Direct({ slug }: { slug: string }) {
-  const sl = trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
+  const sl = useVivo(trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 10_000, retry: false }));
   if (!sl) return (
     <section className="cx-card"><header><div><h2 className="d">Leitura direta da usina</h2><p className="cx-sub">Esta planta ainda não tem leitura direta. Os números abaixo vêm da nuvem do fabricante.</p></div></header></section>
   );
@@ -575,14 +576,14 @@ function PlantEquip({ slug, current }: { slug: string; current: boolean }) {
   let ni = 0, nb = 0;
   const rows: Row[] = devices.map((d) => cloudRow(d, devName(d, d.kind === "ess" ? nb++ : ni++)));
 
-  const slD = sl.data;
+  const slD = useVivo(sl);
   const slFresh = !!slD && slD.ok && slD.ageMs < 30_000;
   rows.push(sl.isLoading ? { name: "Concentrador da usina", via: "leitura direta pela rede da usina", state: "conferindo…", tone: "off" }
     : !slD ? { name: "Concentrador da usina", via: "leitura direta pela rede da usina", state: "leitura direta não ligada no sistema", tone: "off" }
     : { name: "Concentrador da usina", via: "leitura direta pela rede da usina, a cada 10 s", state: slFresh ? `respondendo, leitura há ${Math.round(slD.ageMs / 1000)} s` : `sem resposta desde ${new Date(slD.readAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`, tone: slFresh ? "ok" : "warn",
         extra: nn(slD.pcsRunning) != null ? `${slD.pcsRunning} conversor${slD.pcsRunning === 1 ? "" : "es"} da bateria em operação` : undefined });
 
-  const w = wave.data;
+  const w = useVivo(wave);
   const wFresh = !!w && w.ok && w.ageMs < 30_000;
   rows.push(wave.isLoading ? { name: "Controlador da bomba (relé)", via: "pela rede da usina", state: "conferindo…", tone: "off" }
     : !w ? { name: "Controlador da bomba (relé)", via: "pela rede da usina", state: "sem supervisão no sistema", tone: "off" }
@@ -764,7 +765,7 @@ export default function EAbas({ slug, aba }: { slug: string; aba: Aba }) {
 
   const status = trpc.bess.getSiteStatus.useQuery({ slug }, { refetchInterval: 30_000 }).data;
   const tele = trpc.telemetry.site.useQuery({ slug }, { refetchInterval: 60_000, retry: false });
-  const sl = trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 10_000, retry: false }).data;
+  const sl = useVivo(trpc.bess.liveSmartlogger.useQuery({ slug }, { refetchInterval: 10_000, retry: false }));
   const devices = useMemo(() => sortDevices(tele.data?.devices ?? []), [tele.data]);
 
   const fresh = !!sl && sl.ok && sl.ageMs < 30_000;

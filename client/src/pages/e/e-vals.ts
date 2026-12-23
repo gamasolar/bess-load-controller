@@ -27,7 +27,7 @@ export interface InvData {
   acA: number | null;
 }
 
-/** Horas de hoje de uma carga, de bess.pumpHours (pela potência consumida). */
+/** Horas de hoje de uma carga, de bess.pumpHours (pela potência consumida). hours = null: sem leitura de hoje. */
 export interface PumpLoad {
   label: string;
   hours: number | null;
@@ -44,6 +44,10 @@ export interface PlantData {
   now: Date;
   /** Leitura direta da usina recente (segundos). */
   fresh: boolean;
+  /** Leitura direta respondendo com o conversor da bateria parado: a bateria desligou. */
+  batOff: boolean;
+  /** Leituras por equipamento (nuvem) recentes o bastante para aparecer ao lado do total. */
+  cloudOk: boolean;
   readAt: Date | null;
   soc: number | null;
   socs: number[];
@@ -71,15 +75,16 @@ export interface PlantData {
   /** Faixas desde a meia-noite, cada uma com stepMin minutos. */
   series: Array<{ pv: number | null; load: number | null; soc: number | null }>;
   stepMin: number;
-  /** Carga principal: bombas (Barragem) ou bomba do café (Piscinão). sys = acionada pelo controlador. */
-  bomba: { name: string; many: boolean; cv: string; sys: boolean; on: boolean; kw: number | null; relay: string | null; contactor: Contator };
+  /** Carga principal: bombas (Barragem) ou bomba do café (Piscinão). sys = acionada pelo controlador. on = null quando não há como saber. */
+  bomba: { name: string; many: boolean; cv: string; sys: boolean; on: boolean | null; kw: number | null; relay: string | null; contactor: Contator };
   /** Rede dos poços. on = null quando não há como saber (sem retorno e sem medição própria). */
   rede: { name: string; desc: string; on: boolean | null; kw: number | null; k: string; contactor: Contator };
   loggerOk: boolean;
   alarmCount: number;
   alarmText: string;
   log: Array<{ when: string; what: string; note: string }>;
-  pump: { rule: string; loads: PumpLoad[] } | null;
+  /** at = quando a contagem chegou ao navegador (ms). */
+  pump: { rule: string; loads: PumpLoad[]; at: number } | null;
 }
 
 export interface PlantChip { slug: string; name: string; warn: boolean }
@@ -105,7 +110,7 @@ export const LIGADA: Record<string, { a: (kw: number) => boolean; b: ((kw: numbe
   barragem: { a: (kw) => kw >= 30, b: null },
   piscinao: { a: (kw) => kw >= 45, b: (kw) => (kw >= 10 && kw < 45) || kw >= 85 },
 };
-const OK = "#5BD18B", AVISO = "#F4A433", MUDO = "#B7B4B5";
+const OK = "#5BD18B", AVISO = "#F4A433", CRITICO = "#FF8A70", MUDO = "#B7B4B5";
 
 const f = (n: number | null | undefined, d = 1): string =>
   n == null || !Number.isFinite(n) ? "–" : n.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -231,17 +236,23 @@ function irrigacao(d: PlantData): Vals {
   if (!d.pump || !main) {
     return { carga: "", tempo: "–", peso: 400, cor: "var(--ink3)", legenda: "sem leitura das horas de hoje", faixas: [], fatos: [], temNota: false, nota: "" };
   }
+  // Dia sem leitura não é dia sem irrigação: sem as horas de hoje, a tela mostra que não sabe.
+  const semHoje = main.hours == null;
   const n = main.starts;
-  const legenda = n === 0 || main.firstOn == null ? "ainda não ligou hoje"
+  const partidas = semHoje ? "sem leitura de hoje até agora" : n === 0 || main.firstOn == null ? "ainda não ligou hoje"
     : `${n === 1 ? "1 partida" : `${n} partidas`} · das ${hm(main.firstOn)} às ${hm(main.lastOff ?? d.now)}`;
+  // Contagem guardada no navegador há mais de 15 min (sem conexão): avisa desde quando.
+  const parada = d.now.getTime() - d.pump.at > 15 * 60_000;
+  const legenda = parada ? `sem atualização desde as ${hm(d.pump.at)} · ${partidas}` : partidas;
   const fatos = [
-    { r: "Partidas", v: String(n) },
+    { r: "Partidas", v: semHoje ? "–" : String(n) },
     { r: "Média de 30 dias", v: main.avg30 == null ? "–" : `${f(main.avg30)} h` },
     { r: "Medido por", v: "consumo" },
-    ...d.pump.loads.slice(1).map((o) => ({ r: `${o.label}, hoje`, v: hmin(o.hours ?? 0) })),
+    ...d.pump.loads.slice(1).map((o) => ({ r: `${o.label}, hoje`, v: o.hours == null ? "–" : hmin(o.hours) })),
   ];
   return {
-    carga: main.label, tempo: hmin(main.hours ?? 0), peso: 600, cor: n === 0 ? "var(--ink2)" : "var(--carga)", legenda, faixas: trechos(d), fatos,
+    carga: main.label, tempo: semHoje ? "–" : hmin(main.hours), peso: semHoje ? 400 : 600,
+    cor: semHoje ? "var(--ink3)" : n === 0 ? "var(--ink2)" : "var(--carga)", legenda, faixas: trechos(d), fatos,
     temNota: d.pump.rule !== "", nota: `Pelo consumo medido: ${d.pump.rule}.`,
   };
 }
@@ -251,22 +262,27 @@ function cargas(d: PlantData, recente: boolean): Vals[] {
   const prox = (k: string) => d.next?.find((x) => x.key === k)?.text ?? "";
   const manual = d.mode === "MANUAL";
   const chip = { modo: manual ? "Manual" : "Automático", modoBg: manual ? AVISO : "var(--track)", modoCor: manual ? "#252324" : "var(--ink2)" };
+  // Sem leitura da regra do controlador, o modo não é o do banco do painel: a tela esconde o modo e diz que não sabe.
+  const temModo = A.sys && !d.ruleMissing;
+  const semRegra = A.sys && d.ruleMissing ? "Sem leitura recente da regra do controlador da usina." : "";
   const fonte = (c: Contator, relay: string | null) => (c ? ` · contator ${c}` : relay ? ` · relé ${relay}` : " · pelo consumo");
-  const aTxt = A.on ? (A.many ? "Ligadas" : "Ligada") : A.many ? "Desligadas" : "Desligada";
-  const aProx = A.sys ? prox("pumps") : "Operada em campo, sem comando pelo painel.";
+  const aTxt = A.on === true ? (A.many ? "Ligadas" : "Ligada") + fonte(A.contactor, A.sys ? A.relay : null)
+    : A.on === false ? (A.many ? "Desligadas" : "Desligada") + fonte(A.contactor, A.sys ? A.relay : null)
+    : "Sem leitura do consumo";
+  const aProx = !A.sys ? "Operada em campo, sem comando pelo painel." : semRegra || prox("pumps");
   const a = {
     nome: `${A.name} ${A.cv}`.trim(),
-    estado: recente ? aTxt + fonte(A.contactor, A.sys ? A.relay : null) : "Sem leitura recente",
-    cor: recente && A.on ? "var(--ok)" : "var(--ink2)",
-    temModo: A.sys, ...chip, botoes: A.sys, temProx: aProx !== "", prox: aProx,
+    estado: recente ? aTxt : "Sem leitura recente",
+    cor: recente && A.on === true ? "var(--ok)" : "var(--ink2)",
+    temModo, ...chip, botoes: A.sys, temProx: aProx !== "", prox: aProx,
   };
   const rTxt = R.on === true ? "Ligada" + fonte(R.contactor, null) : R.on === false ? "Desligada" + fonte(R.contactor, null) : "Sem medição própria e sem retorno do contator";
-  const rProx = prox("wells");
+  const rProx = semRegra || prox("wells");
   const r = {
     nome: R.name,
     estado: recente ? rTxt : "Sem leitura recente",
     cor: recente && R.on === true ? "var(--ok)" : "var(--ink2)",
-    temModo: A.sys, ...chip, botoes: true, temProx: rProx !== "", prox: rProx,
+    temModo, ...chip, botoes: true, temProx: rProx !== "", prox: rProx,
   };
   return A.sys ? [a, r] : [r, a];
 }
@@ -284,11 +300,11 @@ function dia(d: PlantData): { slots: Vals[]; pico: number } {
       return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
     };
     const pv = media("pv"), soc = media("soc"), load = media("load");
-    const tem = pv != null || soc != null || load != null;
     slots.push({
       pv: pv == null || pico <= 0 ? "0%" : pct(Math.max(1, (pv / pico) * 100)),
       soc: soc == null ? "0%" : pct(soc),
-      on: !tem ? "var(--sub)" : load != null && ligada(load) ? "var(--fcarga)" : "var(--track)",
+      // Sem leitura do consumo na faixa, ela fica apagada: não é o mesmo que carga desligada.
+      on: load == null ? "var(--sub)" : ligada(load) ? "var(--fcarga)" : "var(--track)",
     });
   }
   return { slots, pico };
@@ -305,22 +321,29 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
   const recente = d.fresh || (idadeMin != null && idadeMin <= 20);
   const pv = recente ? d.pv : null, bat = recente ? d.bat : null, load = recente ? d.load : null, soc = recente ? d.soc : null;
   const solOn = (pv ?? 0) > 0.5, batDesc = (bat ?? 0) < -0.5, batCarga = (bat ?? 0) > 0.5;
-  const aOn = recente && A.on, bOn = recente && R.on === true;
+  const aOn = recente && A.on === true, bOn = recente && R.on === true;
+  const batOff = d.fresh && d.batOff;
   const temRegra = A.sys && !d.ruleMissing;
 
   const ligadas: string[] = [];
   if (aOn) ligadas.push(A.name);
   if (bOn) ligadas.push(ligadas.length ? R.name.toLowerCase() : R.name);
-  const cargaTxt = ligadas.length === 0 ? "Cargas desligadas." : `${ligadas.join(" e ")} ${ligadas.length > 1 || (aOn && A.many) ? "ligadas" : "ligada"}.`;
+  // Só afirma o que foi lido: carga sem leitura não entra como desligada.
+  const cargaTxt = ligadas.length > 0 ? `${ligadas.join(" e ")} ${ligadas.length > 1 || (aOn && A.many) ? "ligadas" : "ligada"}.`
+    : A.on == null ? "Sem leitura do consumo."
+    : R.on === false ? "Cargas desligadas."
+    : `${A.name} ${A.many ? "desligadas" : "desligada"}.`;
   const batNome = d.units > 1 ? "Baterias" : "Bateria";
-  const batEstado = bat == null ? "sem leitura" : batCarga ? "carregando" : batDesc ? "descarregando" : "em repouso";
+  const batEstado = batOff ? (d.units > 1 ? "desligadas" : "desligada") : bat == null ? "sem leitura" : batCarga ? "carregando" : batDesc ? "descarregando" : "em repouso";
   const batTxt = soc == null ? "" : ` ${batNome} em ${Math.round(soc)}%${batCarga ? ", carregando" : batDesc ? ", descarregando" : ""}.`;
-  const titulo = recente ? cargaTxt + batTxt : "Sem leitura recente da usina.";
+  const titulo = !recente ? "Sem leitura recente da usina."
+    : batOff ? `${batNome} ${batEstado}${soc == null ? "" : `, com ${Math.round(soc)}% de carga`}.`
+    : cargaTxt + batTxt;
 
   const diaMes = d.readAt ? d.readAt.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) : "";
   const fonte = d.fresh ? "leitura direta" : "leitura da nuvem";
   const idade = idadeMin == null ? "" : idadeMin < 90 ? `${Math.round(idadeMin)} min` : `${Math.round(idadeMin / 60)} h`;
-  const selo = d.fresh ? `Operando · leitura das ${hm(d.readAt)}` : recente ? `Leitura da nuvem das ${hm(d.readAt)}` : d.readAt ? `Sem leitura há ${idade}` : "Sem leitura";
+  const selo = batOff ? `${batNome} ${batEstado} · leitura das ${hm(d.readAt)}` : d.fresh ? `Ao vivo · leitura das ${hm(d.readAt)}` : recente ? `Leitura da nuvem das ${hm(d.readAt)}` : d.readAt ? `Sem leitura há ${idade}` : "Sem leitura";
 
   const anda: Record<Fluxo["de"], boolean> = { sol: solOn, bat: batDesc || batCarga, a: aOn, b: bOn };
   const pin = (p: Pin) => ({ pos: p.pos, cor: COR[p.papel], nome: p.nome, cls: p.vivo && recente ? "dt" : "" });
@@ -333,7 +356,7 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
     aria: pv == null ? "Inversores, sem leitura" : `Inversores gerando ${f(pv)} quilowatts`,
     ...(pv == null ? semAnel : { num: f(pv), uni: "kW", cor: "var(--sol)", anel: pico > 0 ? `conic-gradient(var(--fsol) ${pct((pv / pico) * 100)}, var(--track) 0)` : "var(--track)" }),
     linhas: [
-      ...(recente ? d.invs.filter((i) => i.kw != null).map((i) => linha(i.name, `${f(i.kw)} kW`)) : []),
+      ...(recente && d.cloudOk ? d.invs.filter((i) => i.kw != null).map((i) => linha(i.name, `${f(i.kw)} kW`)) : []),
       ...(d.genKwh != null ? [linha("Gerado hoje", `${f(d.genKwh, 0)} kWh`)] : []),
     ],
     temRodape: true,
@@ -348,7 +371,7 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
     ...(soc == null ? semAnel : { num: String(Math.round(soc)), uni: "% de carga", cor: "var(--bat)", anel: `conic-gradient(var(--fbat) ${pct(soc)}, var(--track) 0)` }),
     linhas: [
       ...(bat != null ? [linha("Potência", `${f(Math.abs(bat))} kW`)] : []),
-      ...(recente && d.units > 1 ? d.socs.map((s, i) => linha(`Bateria ${i + 1}`, `${Math.round(s)}%`)) : []),
+      ...(recente && d.cloudOk && d.units > 1 ? d.socs.map((s, i) => linha(`Bateria ${i + 1}`, `${Math.round(s)}%`)) : []),
       ...(recente && d.availKwh != null ? [linha("Disponível", `${f(d.availKwh, 0)} kWh`)] : []),
       ...(d.soh ? [linha("Saúde", d.soh)] : []),
     ],
@@ -376,7 +399,7 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
     altMin,
     kicker: d.readAt ? `${d.name} · ${fonte} · ${diaMes} às ${hm(d.readAt)}` : `${d.name} · sem leitura`,
     kickerCel: d.readAt ? `${diaMes} às ${hm(d.readAt)} · ${fonte}` : "sem leitura",
-    titulo, hora: hm(d.readAt), selo, seloCor: d.fresh ? OK : AVISO,
+    titulo, hora: hm(d.readAt), selo, seloCor: batOff ? CRITICO : d.fresh ? OK : AVISO,
     fotoHref: lFoto.href, goFoto: lFoto.go, fotoCur: vista === "foto" ? "page" : "false", fotoOn: vista === "foto" ? "on" : "",
     esqHref: lEsq.href, goEsq: lEsq.go, esqCur: vista === "esquema" ? "page" : "false", esqOn: vista === "esquema" ? "on" : "",
     histHref: lHist.href, goHist: lHist.go,
@@ -399,7 +422,7 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
     diaLado: `média a cada 30 min · ${d.fresh ? "leitura direta" : "nuvem"}`,
     diaSolRot: picoDia > 0 ? `Sol, até ${f(picoDia, 0)} kW` : "Sol",
     diaCargaRot: A.name,
-    diaNota: `Até ${hm(d.now)}, o que aconteceu. ${A.name}: faixa marcada pelo consumo medido.`,
+    diaNota: `O que aconteceu hoje, até a última leitura. ${A.name}: faixa marcada pelo consumo medido.`,
     eventos: d.log.map((l) => ({ h: l.when, t: l.note ? `${l.what} (${l.note})` : l.what })), semEventos: d.log.length === 0,
     abas: abas.map(([nome, href, on]) => { const l = link(nav, href); return { nome, href: l.href, go: l.go, cur: on ? "page" : "false", on: on ? "on" : "" }; }),
 

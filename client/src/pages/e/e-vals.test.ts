@@ -29,7 +29,7 @@ function serie(kwBomba: number): PlantData["series"] {
 
 function barragem(extra: Partial<PlantData> = {}): PlantData {
   return {
-    slug: "barragem", name: "Barragem", now: AGORA, fresh: true, readAt: new Date(AGORA.getTime() - 10_000),
+    slug: "barragem", name: "Barragem", now: AGORA, fresh: true, batOff: false, cloudOk: true, readAt: new Date(AGORA.getTime() - 10_000),
     soc: 79.4, socs: [79], units: 1, floor: 20, religa: 30, win: "07:00 às 17:00", mode: "AUTO", ruleMissing: false,
     next: [{ key: "pumps", text: "Desligam se a bateria chegar a 20%." }, { key: "wells", text: "Seguem as bombas." }],
     pv: 96.2, bat: -3.1, load: 47.3, busV: 381, busHz: 60.02, availKwh: 118, genKwh: 412, peakKw: 120, soh: "99%",
@@ -42,7 +42,7 @@ function barragem(extra: Partial<PlantData> = {}): PlantData {
     rede: { name: "Rede dos poços", desc: "2 poços", on: true, kw: null, k: "K2", contactor: "fechado" },
     loggerOk: true, alarmCount: 1, alarmText: "Inversor 2: temperatura alta",
     log: [{ when: "hoje 13:00", what: "Ligou as bombas", note: "automático" }],
-    pump: { rule: PUMP_LOADS.barragem.rule, loads: [{ label: "Bombas (2 × 30 CV)", hours: 5.17, starts: 2, firstOn: meiaNoite + 8 * HORA, lastOff: AGORA.getTime(), avg30: 6.4 }] },
+    pump: { rule: PUMP_LOADS.barragem.rule, at: AGORA.getTime() - 60_000, loads: [{ label: "Bombas (2 × 30 CV)", hours: 5.17, starts: 2, firstOn: meiaNoite + 8 * HORA, lastOff: AGORA.getTime(), avg30: 6.4 }] },
     ...extra,
   };
 }
@@ -55,7 +55,7 @@ function piscinao(extra: Partial<PlantData> = {}): PlantData {
     rede: { name: "Rede dos poços", desc: "4 bombas, 50 CV", on: false, kw: null, k: "K1", contactor: null },
     alarmCount: 0, alarmText: "", log: [],
     pump: {
-      rule: PUMP_LOADS.piscinao.rule,
+      rule: PUMP_LOADS.piscinao.rule, at: AGORA.getTime() - 60_000,
       loads: [
         { label: "Bomba 100 CV", hours: 5.17, starts: 2, firstOn: meiaNoite + 8 * HORA, lastOff: AGORA.getTime(), avg30: 4.2 },
         { label: "Rede dos poços", hours: 1.5, starts: 1, firstOn: meiaNoite + 6 * HORA, lastOff: meiaNoite + 7.5 * HORA, avg30: 2 },
@@ -160,6 +160,69 @@ describe("front E: valores das telas", () => {
     expect(irr.faixas[0]).toEqual({ l: "33.33%", w: "16.67%" });
     const semHoras = (buildE(barragem({ pump: null }), "foto", nav) as Record<string, any>).irr;
     expect(semHoras.tempo).toBe("–");
+  });
+
+  it("dia sem leitura das horas não vira dia sem irrigação", () => {
+    const semHoje = barragem({ pump: { rule: PUMP_LOADS.barragem.rule, at: AGORA.getTime(), loads: [{ label: "Bombas (2 × 30 CV)", hours: null, starts: 0, firstOn: null, lastOff: null, avg30: 6.4 }] } });
+    const irr = (buildE(semHoje, "foto", nav) as Record<string, any>).irr;
+    expect(irr.tempo).toBe("–");
+    expect(irr.legenda).toBe("sem leitura de hoje até agora");
+    expect(irr.fatos.find((x: { r: string }) => x.r === "Partidas").v).toBe("–");
+    // Com leitura de hoje e nenhuma partida, aí sim: zero.
+    const zero = barragem({ pump: { rule: PUMP_LOADS.barragem.rule, at: AGORA.getTime(), loads: [{ label: "Bombas (2 × 30 CV)", hours: 0, starts: 0, firstOn: null, lastOff: null, avg30: 6.4 }] } });
+    const irr0 = (buildE(zero, "foto", nav) as Record<string, any>).irr;
+    expect([irr0.tempo, irr0.legenda]).toEqual(["0 min", "ainda não ligou hoje"]);
+    // No Piscinão, a segunda carga sem leitura também não vira zero.
+    const p = piscinao();
+    p.pump!.loads[1] = { ...p.pump!.loads[1], hours: null };
+    const fatos = (buildE(p, "foto", nav) as Record<string, any>).irr.fatos;
+    expect(fatos.find((x: { r: string }) => x.r === "Rede dos poços, hoje").v).toBe("–");
+  });
+
+  it("avisa quando a contagem de irrigação está parada no navegador", () => {
+    const velha = barragem();
+    velha.pump!.at = AGORA.getTime() - 40 * 60_000;
+    expect((buildE(velha, "foto", nav) as Record<string, any>).irr.legenda).toBe("sem atualização desde as 13:30 · 2 partidas · das 08:00 às 14:10");
+  });
+
+  it("carga sem leitura não aparece como desligada", () => {
+    // Sem retorno do contator e sem leitura do consumo: não há como saber.
+    const cega = barragem({ load: null, bomba: { ...barragem().bomba, on: null, kw: null, contactor: null, relay: null }, rede: { ...barragem().rede, on: null, contactor: null } });
+    const v = buildE(cega, "esquema", nav) as Record<string, any>;
+    expect(v.titulo).toBe("Sem leitura do consumo. Bateria em 79%, descarregando.");
+    expect(v.cargas[0].estado).toBe("Sem leitura do consumo");
+    expect(v.aKw).toBe("sem medição");
+    expect(v.aOn).toBe(false); // sem seta animada no que não foi lido
+    // Bombas desligadas e rede sem como saber: a frase fala só das bombas.
+    const meia = barragem({ load: 5, bomba: { ...barragem().bomba, on: false, kw: null }, rede: { ...barragem().rede, on: null, contactor: null } });
+    expect(buildE(meia, "foto", nav).titulo).toBe("Bombas desligadas. Bateria em 79%, descarregando.");
+    // Faixa do dia sem leitura do consumo fica apagada, mesmo com sol lido.
+    const serieSemCarga = barragem({ series: barragem().series.map((p) => ({ ...p, load: null })) });
+    expect((buildE(serieSemCarga, "foto", nav) as Record<string, any>).slots[16].on).toBe("var(--sub)");
+  });
+
+  it("bateria desligada aparece no título e no selo", () => {
+    const v = buildE(barragem({ batOff: true, soc: 9.2, pv: 0, bat: 0, load: 0 }), "foto", nav) as Record<string, any>;
+    expect(v.titulo).toBe("Bateria desligada, com 9% de carga.");
+    expect(v.selo).toBe("Bateria desligada · leitura das 14:09");
+    expect(v.seloCor).toBe("#FF8A70");
+    // Leitura normal: o selo diz só que a leitura é ao vivo.
+    expect(buildE(barragem(), "foto", nav).selo).toBe("Ao vivo · leitura das 14:09");
+  });
+
+  it("sem a regra do controlador, não mostra o modo do banco do painel", () => {
+    const v = buildE(barragem({ ruleMissing: true, next: null }), "foto", nav) as Record<string, any>;
+    expect(v.cargas.map((c: { temModo: boolean }) => c.temModo)).toEqual([false, false]);
+    expect(v.cargas[0].prox).toBe("Sem leitura recente da regra do controlador da usina.");
+    expect(v.ctrlSub).toBe("sem leitura recente da regra");
+    // Com a regra lida, o modo aparece.
+    expect((buildE(barragem(), "foto", nav) as Record<string, any>).cargas[0].temModo).toBe(true);
+  });
+
+  it("leitura por equipamento velha não entra ao lado do total ao vivo", () => {
+    const linhas = (d: PlantData) => ((buildE(d, "foto", nav) as Record<string, any>).mostradores[0].linhas as Array<{ r: string }>).map((l) => l.r);
+    expect(linhas(barragem())).toEqual(["Inversor 1", "Inversor 2", "Gerado hoje"]);
+    expect(linhas(barragem({ cloudOk: false, genKwh: null }))).toEqual([]);
   });
 
   it("no Piscinão, separa a bomba de 100 CV da rede dos poços", () => {
