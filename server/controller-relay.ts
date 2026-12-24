@@ -28,20 +28,21 @@ export interface ControllerRelay {
   ok: boolean;
   relays: boolean[];
   inputs: boolean[];
-  /** Canal da carga principal: bombas, se a planta tem; senão poços. */
-  channel: number | null;
+  /** Canal (0 = relé 1) de cada carga que a guarda controla nesta planta; null = a planta não tem. */
+  pumpsChannel: number | null;
+  wellsChannel: number | null;
   /** Idade da linha do guarda.csv no momento em que o Pi respondeu, em ms. */
   cycleAgeMs: number;
 }
 
 export function parseControllerRelay(raw: unknown): ControllerRelay {
   const r = resposta.parse(raw);
-  const principal = r.cargas.bombas ?? r.cargas.pocos ?? null;
   return {
     ok: r.ok && !!r.reles && !!r.entradas,
     relays: r.reles ?? [],
     inputs: r.entradas ?? [],
-    channel: principal ? principal.canal : null,
+    pumpsChannel: r.cargas.bombas?.canal ?? null,
+    wellsChannel: r.cargas.pocos?.canal ?? null,
     cycleAgeMs: Math.max(0, r.idade_s) * 1000,
   };
 }
@@ -59,23 +60,26 @@ export interface ControllerRelayLive {
  * Mesmo formato da leitura direta (bess.liveWaveshare), para a tela não precisar saber a origem.
  * ageMs = idade do ciclo da guarda quando o Pi respondeu + tempo desde então.
  * Na guarda, a entrada n é o retorno do contator do relé n (cabeado no Piscinão e na Barragem).
+ * Cada carga vai para o seu campo: bombas → pumpRelayClosed/contactorConfirmed (carga principal da tela);
+ * poços → rede (o contator da rede dos poços). No Piscinão a guarda só controla os poços: a bomba de
+ * 100 CV fica sem relé e sem retorno, e a tela usa o consumo para ela.
  */
 export function relayAsLive(live: ControllerRelayLive, now: number) {
   const r = live.relay;
   // Sem nenhuma leitura ainda: idade "infinita" (número, para a tela comparar como a direta).
   const ageMs = r && live.readAt ? r.cycleAgeMs + (now - live.readAt.getTime()) : Number.MAX_SAFE_INTEGER;
-  const ok = live.ok && !!r && r.ok && r.channel != null;
-  const ch = r?.channel ?? null;
+  const ok = live.ok && !!r && r.ok;
+  const pc = r?.pumpsChannel ?? null, wc = r?.wellsChannel ?? null;
   return {
     source: "controlador" as const,
     ok, err: ok ? null : live.err ?? "o controlador não conseguiu ler o relé",
     readAt: live.readAt && r ? new Date(live.readAt.getTime() - r.cycleAgeMs) : null,
     ageMs,
-    pumpRelayClosed: ok && ch != null ? r!.relays[ch] ?? false : false,
-    contactorConfirmed: ok && ch != null ? r!.inputs[ch] ?? null : null,
+    pumpRelayClosed: ok && pc != null ? r!.relays[pc] ?? false : false,
+    contactorConfirmed: ok && pc != null ? r!.inputs[pc] ?? null : null,
     relays: r?.relays ?? [],
     inputs: r?.inputs ?? [],
-    rede: null,
+    rede: wc == null ? null : { input: wc + 1, closed: ok ? r!.inputs[wc] ?? null : null },
     protocolVersion: null,
   };
 }

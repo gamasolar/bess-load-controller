@@ -232,6 +232,30 @@ describe("front E: valores das telas", () => {
     expect(irr.fatos.find((x: { r: string }) => x.r === "Rede dos poços, hoje").v).toBe("1 h 30 min");
   });
 
+  it("contator fechado sem consumo não aparece como ligado nem anima fluxo (Piscinão, 24/12 01:30)", () => {
+    // Noite: sem sol, poços com o contator K1 fechado e o consumo em 0,3 kW (bombas paradas no quadro).
+    const d = piscinao({
+      pv: 0, bat: 0.3, load: 0.3,
+      bomba: { name: "Bomba do café", many: false, cv: "100 CV", sys: false, on: false, kw: null, relay: null, contactor: null },
+      rede: { name: "Rede dos poços", desc: "4 bombas, 50 CV", on: true, kw: null, k: "K1", contactor: "fechado", semConsumo: true },
+    });
+    const v = buildE(d, "foto", nav);
+    expect(v.titulo).toBe("Contator dos poços fechado, mas sem consumo. Baterias em 82%.");
+    expect(v.flows.every((x: { cls: string }) => x.cls === "fe off")).toBe(true);
+    const rede = v.cargas.find((c: { nome: string }) => c.nome === "Rede dos poços");
+    const cafe = v.cargas.find((c: { nome: string }) => c.nome.startsWith("Bomba do café"));
+    expect(rede.estado).toBe("Contator fechado, sem consumo dos poços");
+    expect(cafe.estado).toBe("Desligada · pelo consumo");
+    expect(buildE(d, "esquema", nav).bKw).toBe("sem consumo");
+  });
+
+  it("Barragem: contator das bombas fechado sem consumo também é avisado", () => {
+    const d = barragem({ load: 4, bomba: { ...barragem().bomba, on: true, kw: null, semConsumo: true }, rede: { ...barragem().rede, on: false, contactor: "aberto" } });
+    const v = buildE(d, "foto", nav);
+    expect(v.titulo).toBe("Contator das bombas fechado, mas sem consumo. Bateria em 79%, descarregando.");
+    expect(v.cargas[0].estado).toBe("Contator fechado, sem consumo das bombas");
+  });
+
   it("divide o consumo entre sol e bateria pela potência medida da bateria", () => {
     const linhas = (d: PlantData) => ((buildE(d, "foto", nav) as Record<string, any>).mostradores[2].linhas as Array<{ r: string; v: string }>).map((l) => `${l.r} ${l.v}`);
     // Bateria entregando 3,1 kW de um consumo de 47,3 kW: o resto vem do sol.
