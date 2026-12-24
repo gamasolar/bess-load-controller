@@ -22,10 +22,11 @@ import { registerCameraRoutes } from "../camera-routes";
 import { registerManualRoutes } from "../manuals-routes";
 import { getCameraStreamer, isCameraStreamingEnabled } from "../camera-stream";
 import { listCameras } from "../camera-store";
-import { startSmartloggerLive } from "../smartlogger-live";
+import { getLiveSnapshot, startSmartloggerLive } from "../smartlogger-live";
 import { startWaveshareLive, sweepWaveshareAlarms, isWaveshareLiveEnabled, getRelayLive, redeAuxInput } from "../waveshare-live";
 import { getControllerRule, startControllerRuleLive } from "../controller-rule";
-import { startControllerRelayLive } from "../controller-relay";
+import { getControllerRelay, relayAsLive, startControllerRelayLive } from "../controller-relay";
+import { ALARM_POCOS_SEM_CONSUMO, createPocosSweep, isPocosAlertEnabled } from "../pocos-alarm";
 
 function getStorageRoot(): string {
   const override = process.env.STORAGE_DIR;
@@ -203,6 +204,48 @@ async function startServer() {
       };
       setTimeout(() => { void run(); setInterval(() => void run(), 60_000); }, 20_000);
       console.log(`[Boot] Alertas de energia ativos (${watched.join(", ")}): SOC crítico ${cfg.socCritico}%, SOC noite ${cfg.socNoite}%, bombas ≥ ${cfg.bombaKw} kW das ${cfg.noiteInicio}h às ${cfg.noiteFim}h`);
+    }
+    // Poços com o contator fechado e sem consumo por 30 min (Piscinão; ver pocos-alarm.ts). Só observa e
+    // avisa. POCOS_ALERT=off desliga.
+    if (isPocosAlertEnabled()) {
+      const sweepPocos = createPocosSweep({
+        listSites: async () => (await getAllSites()).map((x) => ({ id: x.id, slug: x.slug, name: x.name })),
+        // Contator: leitura direta do relé quando existe, senão a do controlador da usina (mesma escada de
+        // bess.liveWaveshare); consumo: leitura direta do SmartLogger. Só leituras recentes.
+        reading: (slug) => {
+          const now = Date.now();
+          let contactorClosed: boolean | null = null;
+          const w = getRelayLive(slug);
+          if (w) {
+            const di = redeAuxInput(slug);
+            contactorClosed = w.ok && di != null && now - w.readAt.getTime() < 60_000 ? w.inputs[di - 1] ?? null : null;
+          } else {
+            const pi = getControllerRelay(slug);
+            const live = pi ? relayAsLive(pi, now) : null;
+            contactorClosed = live && live.ok && live.ageMs < 90_000 ? live.rede?.closed ?? null : null;
+          }
+          const sl = getLiveSnapshot(slug);
+          const kw = sl && sl.ok && now - sl.readAt.getTime() < 60_000 ? sl.values.loadKw : null;
+          return { contactorClosed, loadKw: typeof kw === "number" && Number.isFinite(kw) ? kw : null };
+        },
+        listOpen: async (siteId) => (await getActiveAlarms(siteId)).map((a) => a.type),
+        open: (siteId, d) => openAlarmIfMissing(siteId, "WARNING", ALARM_POCOS_SEM_CONSUMO, d),
+        close: (siteId) => closeAlarmsByType(ALARM_POCOS_SEM_CONSUMO, siteId),
+        event: (siteId, d) => addEvent(siteId, ALARM_POCOS_SEM_CONSUMO, d),
+        notify: async (siteName, d) => {
+          try { await notifyOwner({ title: `⚠️ Aviso — ${siteName}`, content: d }); } catch { /* canal de saída é opcional */ }
+        },
+      });
+      const runPocos = async () => {
+        try {
+          const r = await sweepPocos();
+          if (r.opened || r.closed) console.log("[PocosAlerts]", JSON.stringify(r));
+        } catch (e) {
+          console.warn("[PocosAlerts] erro:", e instanceof Error ? e.message : e);
+        }
+      };
+      setTimeout(() => { void runPocos(); setInterval(() => void runPocos(), 60_000); }, 30_000);
+      console.log("[Boot] Aviso de poços sem consumo ativo (contator fechado e consumo abaixo da faixa por 30 min).");
     }
     // Vídeo das câmeras: go2rtc como processo filho, só em 127.0.0.1. CAMERA_STREAMS=off desliga.
     if (isCameraStreamingEnabled()) {

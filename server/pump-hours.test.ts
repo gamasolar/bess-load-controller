@@ -48,11 +48,11 @@ describe("summarizeDays", () => {
     expect(d.partial).toBe(true);
   });
 
-  it("Piscinão separa bomba de 100 CV e poços, e conta os dois juntos acima de 85 kW", () => {
+  it("Piscinão separa bomba de 100 CV e poços; com a bomba ligada (até 101 kW) os poços não contam", () => {
     const s = series(0, 24, 1, (h) => (h >= 8 && h < 10 ? 75 : h >= 10 && h < 12 ? 95 : h >= 12 && h < 20 ? 20 : 4));
     const [d] = summarizeDays(s, 2 * MIN, piscinao, "direct", at(23, 59, 3), 3 * MIN);
     expect(d.loads.bomba100.hours).toBeCloseTo(4, 1);
-    expect(d.loads.pocos.hours).toBeCloseTo(10, 1);
+    expect(d.loads.pocos.hours).toBeCloseTo(8, 1);
   });
 
   it("bateria fora: horas com SmartLogger respondendo e sem SOC", () => {

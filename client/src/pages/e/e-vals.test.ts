@@ -249,6 +249,24 @@ describe("front E: valores das telas", () => {
     expect(buildE(d, "esquema", nav).bKw).toBe("sem consumo");
   });
 
+  it("contator dos poços fechado com a bomba do café ligada: não dá os poços como ligados (Piscinão, 24/12 11:45)", () => {
+    // 81 kW: bomba do café pelo consumo. Os poços estavam parados desde 23/12 07:00 com o contator fechado.
+    const d = piscinao({
+      load: 81, ruleMissing: false,
+      next: [{ key: "wells", text: "Ligados. Param quando a bateria chegar a 35%.", tone: "ok" }] as PlantData["next"],
+      bomba: { name: "Bomba do café", many: false, cv: "100 CV", sys: false, on: true, kw: 81, relay: null, contactor: null },
+      rede: { name: "Rede dos poços", desc: "4 bombas, 50 CV", on: true, kw: null, k: "K1", contactor: "fechado", junto: true, sys: true },
+    });
+    const v = buildE(d, "foto", nav);
+    expect(v.titulo).toBe("Bomba do café ligada. Contator dos poços fechado. Baterias em 82%, descarregando.");
+    const rede = v.cargas.find((c: { nome: string }) => c.nome === "Rede dos poços");
+    expect(rede.estado).toBe("Contator fechado · consumo junto com a bomba do café, sem como confirmar");
+    expect(rede.prox).toBe("O controlador mantém ligados. Param quando a bateria chegar a 35%.");
+    const e = buildE(d, "esquema", nav);
+    expect(e.bKw).toBe("contator fechado");
+    expect(e.aKw).toBe("81,0 kW");
+  });
+
   it("Barragem: contator das bombas fechado sem consumo também é avisado", () => {
     const d = barragem({ load: 4, bomba: { ...barragem().bomba, on: true, kw: null, semConsumo: true }, rede: { ...barragem().rede, on: false, contactor: "aberto" } });
     const v = buildE(d, "foto", nav);

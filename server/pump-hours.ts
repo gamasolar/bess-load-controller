@@ -11,8 +11,12 @@
  *
  * Critérios (histograma de 01/05 a 08/12/2026):
  *  - Barragem: 0–15 kW parada, 45–55 kW as duas bombas; quase nada entre 15 e 40. Ligada = ≥ 30 kW.
- *  - Piscinão: < 10 kW piso (poço fixo + auxiliares); 10–45 kW rede dos poços; ≥ 45 kW bomba de
- *    100 CV; ≥ 85 kW as duas juntas.
+ *  - Piscinão: < 10 kW piso (auxiliares); 10–45 kW rede dos poços; ≥ 45 kW bomba de 100 CV.
+ *    Levantamento de 24/12 (leitura direta de 06 a 24/12 cruzada com as manobras da guarda do Pi):
+ *    poços ≈ 14 kW (13,5–14,1 kW em 6 manobras), às vezes ~30 kW; bomba de 100 CV parte com ≈ +78 kW e
+ *    roda entre 55 e 80 kW (sozinha já chegou a 101 kW), só em dia útil, ligada à mão. Com ela ligada não
+ *    há como separar os poços pelo consumo: essas horas não entram como poços (antes, ≥ 85 kW contava
+ *    como as duas juntas, o que era falso).
  */
 import { and, asc, eq, gte } from "drizzle-orm";
 import { bessReadings, smartloggerLive } from "../drizzle/schema";
@@ -28,12 +32,12 @@ export const PUMP_LOADS: Record<string, { loads: LoadDef[]; rule: string }> = {
     loads: [{ key: "bombas", label: "Bombas (2 × 30 CV)", isOn: (kw) => kw >= 30 }],
   },
   piscinao: {
-    rule: "bomba de 100 CV acima de 45 kW; rede dos poços entre 10 e 45 kW, ou acima de 85 kW junto com a bomba",
+    rule: "bomba de 100 CV acima de 45 kW; rede dos poços entre 10 e 45 kW (com a bomba de 100 CV ligada, os poços não são contados: não dá para separar pelo consumo)",
     loads: [
       { key: "bomba100", label: "Bomba 100 CV", isOn: (kw) => kw >= 45 },
       // A bomba de 100 CV passa pela faixa de 10–45 kW ao partir e ao parar (uma leitura da nuvem vale
       // até 16 min): sem o mínimo de 30 min, isso aparecia como 0,3 h/dia de "poços" antes de outubro.
-      { key: "pocos", label: "Rede dos poços", isOn: (kw) => (kw >= 10 && kw < 45) || kw >= 85, minRunMin: 30 },
+      { key: "pocos", label: "Rede dos poços", isOn: (kw) => kw >= 10 && kw < 45, minRunMin: 30 },
     ],
   },
 };

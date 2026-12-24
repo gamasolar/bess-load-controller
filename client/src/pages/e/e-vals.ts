@@ -81,7 +81,9 @@ export interface PlantData {
   bomba: { name: string; many: boolean; cv: string; sys: boolean; on: boolean | null; kw: number | null; relay: string | null; contactor: Contator; semConsumo?: boolean };
   /** Rede dos poços. on = null quando não há como saber (sem retorno e sem medição própria). */
   /** semConsumo: o contator diz fechado, mas o consumo medido não é o de carga rodando (proteção, boia, chave). */
-  rede: { name: string; desc: string; on: boolean | null; kw: number | null; k: string; contactor: Contator; semConsumo?: boolean; sys?: boolean };
+  /** junto: contator fechado com a carga principal ligada pelo consumo; o total não separa as duas, então não
+   *  dá para confirmar que os poços rodam (contator fechado não basta: em 23/12 ficaram parados com ele fechado). */
+  rede: { name: string; desc: string; on: boolean | null; kw: number | null; k: string; contactor: Contator; semConsumo?: boolean; junto?: boolean; sys?: boolean };
   loggerOk: boolean;
   alarmCount: number;
   alarmText: string;
@@ -111,7 +113,7 @@ type Vals = Record<string, unknown>;
  */
 export const LIGADA: Record<string, { a: (kw: number) => boolean; b: ((kw: number) => boolean) | null }> = {
   barragem: { a: (kw) => kw >= 30, b: null },
-  piscinao: { a: (kw) => kw >= 45, b: (kw) => (kw >= 10 && kw < 45) || kw >= 85 },
+  piscinao: { a: (kw) => kw >= 45, b: (kw) => kw >= 10 && kw < 45 },
 };
 const OK = "#5BD18B", AVISO = "#F4A433", CRITICO = "#FF8A70", MUDO = "#B7B4B5";
 
@@ -260,6 +262,9 @@ function irrigacao(d: PlantData): Vals {
   };
 }
 
+/** "a bomba do café", "as bombas". */
+const artigo = (A: PlantData["bomba"]) => `${A.many ? "as" : "a"} ${A.name.charAt(0).toLowerCase()}${A.name.slice(1)}`;
+
 function cargas(d: PlantData, recente: boolean): Vals[] {
   const A = d.bomba, R = d.rede;
   const prox = (k: string) => d.next?.find((x) => x.key === k)?.text ?? "";
@@ -283,12 +288,16 @@ function cargas(d: PlantData, recente: boolean): Vals[] {
     temModo: temModo && A.sys, ...chip, botoes: A.sys, temProx: aProx !== "", prox: aProx,
   };
   const rTxt = R.on === true && R.semConsumo ? "Contator fechado, sem consumo dos poços"
+    : R.on === true && R.junto ? `Contator fechado · consumo junto com ${artigo(A)}, sem como confirmar`
     : R.on === true ? "Ligada" + fonte(R.contactor, null) : R.on === false ? "Desligada" + fonte(R.contactor, null) : "Sem medição própria e sem retorno do contator";
-  const rProx = !R.sys ? "Operada em campo, sem comando pelo painel." : semRegra || prox("wells");
+  // "Ligados" na frase do controlador é o comando dele; quando o consumo não confirma, a frase diz isso.
+  const doCtl = (t: string) => t.replace(/^Ligad([oa])s\./, "O controlador mantém ligad$1s.");
+  const rProx0 = !R.sys ? "Operada em campo, sem comando pelo painel." : semRegra || prox("wells");
+  const rProx = R.on === true && (R.semConsumo || R.junto) ? doCtl(rProx0) : rProx0;
   const r = {
     nome: R.name,
     estado: recente ? rTxt : "Sem leitura recente",
-    cor: recente && R.on === true ? (R.semConsumo ? AVISO : "var(--ok)") : "var(--ink2)",
+    cor: recente && R.on === true && !R.junto ? (R.semConsumo ? AVISO : "var(--ok)") : "var(--ink2)",
     temModo: temModo && !!R.sys, ...chip, botoes: !!R.sys, temProx: rProx !== "", prox: rProx,
   };
   return A.sys ? [a, r] : [r, a];
@@ -329,7 +338,9 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
   const pv = recente ? d.pv : null, bat = recente ? d.bat : null, load = recente ? d.load : null, soc = recente ? d.soc : null;
   const solOn = (pv ?? 0) > 0.5, batDesc = (bat ?? 0) < -0.5, batCarga = (bat ?? 0) > 0.5;
   // Ligada = puxando energia. Contator fechado sem consumo não anima fluxo nem entra como "ligada".
-  const aOn = recente && A.on === true && !A.semConsumo, bOn = recente && R.on === true && !R.semConsumo;
+  // Contator dos poços fechado com a carga principal ligada: o consumo não confirma os poços, a tela não os dá como ligados.
+  const aOn = recente && A.on === true && !A.semConsumo, bOn = recente && R.on === true && !R.semConsumo && !R.junto;
+  const bJunto = recente && R.on === true && !!R.junto;
   const aSem = recente && A.on === true && !!A.semConsumo, bSem = recente && R.on === true && !!R.semConsumo;
   const batOff = d.fresh && d.batOff;
   const ctl = A.sys || !!R.sys;
@@ -339,7 +350,8 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
   if (aOn) ligadas.push(A.name);
   if (bOn) ligadas.push(ligadas.length ? R.name.toLowerCase() : R.name);
   // Só afirma o que foi lido: carga sem leitura não entra como desligada.
-  const semTxt = bSem ? "Contator dos poços fechado, mas sem consumo." : aSem ? `Contator ${A.many ? "das bombas" : "da bomba"} fechado, mas sem consumo.` : "";
+  const semTxt = bSem ? "Contator dos poços fechado, mas sem consumo." : aSem ? `Contator ${A.many ? "das bombas" : "da bomba"} fechado, mas sem consumo.`
+    : bJunto ? "Contator dos poços fechado." : "";
   const cargaTxt = semTxt ? (ligadas.length > 0 ? `${ligadas.join(" e ")} ${ligadas.length > 1 || (aOn && A.many) ? "ligadas" : "ligada"}. ${semTxt}` : semTxt)
     : ligadas.length > 0 ? `${ligadas.join(" e ")} ${ligadas.length > 1 || (aOn && A.many) ? "ligadas" : "ligada"}.`
     : A.on == null ? "Sem leitura do consumo."
@@ -458,7 +470,7 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
     kaNome, kaEstado: !A.sys ? "em campo" : A.contactor ?? A.relay ?? "sem retorno", kaCor: A.sys && (A.contactor ?? A.relay) === "fechado" ? OK : MUDO,
     kbNome: R.k, kbEstado: R.contactor ?? "sem retorno", kbCor: R.contactor === "fechado" ? OK : MUDO,
     aNome: A.name, aKw: !recente ? "sem leitura" : A.semConsumo ? "sem consumo" : kw(A.kw, A.on, A.many), aSub: A.cv,
-    bNome: "Poços", bKw: !recente ? "sem leitura" : R.semConsumo ? "sem consumo" : R.kw != null ? `${f(R.kw)} kW` : R.on === true ? "ligados" : R.on === false ? "desligados" : "sem medição", bSub: R.desc,
+    bNome: "Poços", bKw: !recente ? "sem leitura" : R.semConsumo ? "sem consumo" : R.junto && R.on === true ? "contator fechado" : R.kw != null ? `${f(R.kw)} kW` : R.on === true ? "ligados" : R.on === false ? "desligados" : "sem medição", bSub: R.desc,
     loggerSub: d.loggerOk ? `lê inversores e bateria · última leitura ${hm(d.readAt)}` : "sem leitura direta agora · valores da nuvem",
     releSub: A.sys && A.relay != null ? `aciona ${kaNome} · relé ${A.relay}${A.contactor ? ` · contator ${A.contactor}` : ""}`
       : !A.sys && R.sys ? `aciona ${R.k} (rede dos poços) · contator ${R.contactor ?? "sem retorno"}`
