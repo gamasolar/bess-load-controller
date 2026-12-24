@@ -12,6 +12,7 @@ import { triggerSitePoll } from "./poll-scheduler";
 import { getLiveSnapshot } from "./smartlogger-live";
 import { getRelayLive, hasWaveshareController, redeAuxInput } from "./waveshare-live";
 import { getControllerActions, getControllerRule, hasControllerRule } from "./controller-rule";
+import { getControllerRelay, relayAsLive } from "./controller-relay";
 import {
   getDb,
   getAllSites,
@@ -753,17 +754,22 @@ export const appRouter = router({
         };
       }),
     // Estado ao vivo do relé Waveshare (controlador da bomba). Só leitura. null = não supervisionado.
+    // Sem leitura direta do relé, usa o que o controlador da usina (Pi) leu (CONTROLLER_RELAY_HOSTS).
     liveWaveshare: publicProcedure
       .input(z.object({ slug: z.string() }))
       .query(({ input }) => {
         const snap = getRelayLive(input.slug);
-        if (!snap) return null;
+        if (!snap) {
+          const pi = getControllerRelay(input.slug);
+          return pi ? relayAsLive(pi, Date.now()) : null;
+        }
         // Contator da rede aérea: só quando a entrada dele está declarada em WAVESHARE_REDE_AUX.
         const di = redeAuxInput(input.slug);
         const rede = di == null ? null : { input: di, closed: snap.ok ? (snap.inputs[di - 1] ?? null) : null };
         return {
+          source: "direto" as const,
           ok: snap.ok, err: snap.err,
-          readAt: snap.readAt, ageMs: Date.now() - snap.readAt.getTime(),
+          readAt: snap.readAt as Date | null, ageMs: Date.now() - snap.readAt.getTime(),
           pumpRelayClosed: snap.pumpRelayClosed,
           contactorConfirmed: snap.contactorConfirmed,
           relays: snap.relays,

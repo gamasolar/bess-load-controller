@@ -16,6 +16,7 @@ import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../server/routers";
 import { trpc } from "@/lib/trpc";
 import { useVivo } from "@/lib/vivo";
+import { releFresco, releVia } from "@/lib/rele";
 import { useAuth } from "@/_core/hooks/useAuth";
 import PumpHours from "./PumpHours";
 import { Barra, useFundo, useNav } from "./e-tela";
@@ -202,8 +203,8 @@ function Controle({ slug }: { slug: string }) {
                 <button key={m} type="button" aria-pressed={(askMode ?? mode) === m} onClick={() => setAskMode(m === mode ? null : m)}>{m === "AUTO" ? "Automático" : "Manual"}</button>
               ))}
             </div>}
-            <span className="cx-pill" data-tone={!hasWave ? "warn" : wave!.ok && wave!.ageMs < 30_000 ? "ok" : "warn"}>
-              <i />{!hasWave ? "sem controlador cadastrado" : wave!.ok && wave!.ageMs < 30_000 ? "controlador respondendo" : "controlador sem resposta"}
+            <span className="cx-pill" data-tone={!hasWave ? "warn" : releFresco(wave) ? "ok" : "warn"}>
+              <i />{!hasWave ? "sem controlador cadastrado" : releFresco(wave) ? "controlador respondendo" : "controlador sem resposta"}
             </span>
           </div>
           {askMode && !ruleQ && (
@@ -584,10 +585,10 @@ function PlantEquip({ slug, current }: { slug: string; current: boolean }) {
         extra: nn(slD.pcsRunning) != null ? `${slD.pcsRunning} conversor${slD.pcsRunning === 1 ? "" : "es"} da bateria em operação` : undefined });
 
   const w = useVivo(wave);
-  const wFresh = !!w && w.ok && w.ageMs < 30_000;
+  const wFresh = releFresco(w);
   rows.push(wave.isLoading ? { name: "Controlador da bomba (relé)", via: "pela rede da usina", state: "conferindo…", tone: "off" }
     : !w ? { name: "Controlador da bomba (relé)", via: "pela rede da usina", state: "sem supervisão no sistema", tone: "off" }
-    : { name: "Controlador da bomba (relé)", via: "pela rede da usina, a cada 10 s", state: wFresh ? "respondendo" : "sem resposta", tone: wFresh ? "ok" : "warn",
+    : { name: "Controlador da bomba (relé)", via: releVia(w), state: wFresh ? "respondendo" : "sem resposta", tone: wFresh ? "ok" : "warn",
         extra: wFresh ? `saída 1 ${w.pumpRelayClosed ? "fechada" : "aberta"}${w.contactorConfirmed == null ? ", sem retorno do contator" : w.contactorConfirmed ? ", contator confirmou" : ", contator não confirmou"}` : undefined });
 
   const [camOk, setCamOk] = useState<Record<number, boolean>>({});

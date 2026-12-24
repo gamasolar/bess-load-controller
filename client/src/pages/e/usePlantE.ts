@@ -5,6 +5,7 @@
  * (camada 1, a cada 10 s); a nuvem (camada 2) entra quando a direta falta e para o que só ela tem
  * (inversores, entradas, saúde da bateria, energia do dia). Nada do laço de controle é tocado.
  */
+import { releFresco } from "@/lib/rele";
 import { useMemo } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAgora, useVivo } from "@/lib/vivo";
@@ -139,7 +140,7 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
     }
     const peaks = series.map((p) => p.pv).filter((x): x is number => x != null);
 
-    const waveOk = !!wave && wave.ok && wave.ageMs <= 30_000;
+    const waveOk = releFresco(wave);
     const relay = !wave ? null : !waveOk ? "sem leitura" : wave.pumpRelayClosed ? "fechado" : "aberto";
     // Retorno do contator das bombas: o servidor só manda true/false quando a entrada está declarada como cabeada.
     const k1: Contator = !wave || wave.contactorConfirmed == null ? null : !waveOk ? "sem leitura" : wave.contactorConfirmed ? "fechado" : "aberto";
