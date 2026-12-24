@@ -101,55 +101,6 @@ describe("bess.siteDetail", () => {
   });
 });
 
-describe("bess.command", () => {
-  it("handles anti-duplication correctly", async () => {
-    const ctx = createPublicContext();
-    const caller = appRouter.createCaller(ctx);
-
-    const detail = await caller.bess.siteDetail({ slug: SLUG_BARRAGEM });
-    const currentAction = detail!.state!.loadStatus;
-
-    // Send same command = should be duplicate
-    const result = await caller.bess.command({ slug: SLUG_BARRAGEM, action: currentAction as "on" | "off" });
-    expect(result.wasDuplicate).toBe(true);
-    expect(result.success).toBe(true);
-  });
-
-  it("rejects invalid action values", async () => {
-    const ctx = createPublicContext();
-    const caller = appRouter.createCaller(ctx);
-
-    await expect(
-      caller.bess.command({ slug: SLUG_BARRAGEM, action: "invalid" as any })
-    ).rejects.toThrow();
-  });
-
-  it("warns about manual control for piscinao site", async () => {
-    const ctx = createPublicContext();
-    const caller = appRouter.createCaller(ctx);
-
-    const detail = await caller.bess.siteDetail({ slug: SLUG_PISCINAO });
-    const oppositeAction = detail!.state!.loadStatus === "on" ? "off" : "on";
-
-    const result = await caller.bess.command({ slug: SLUG_PISCINAO, action: oppositeAction as "on" | "off" });
-    // May succeed with manual warning, or fail due to cooldown from prior test runs
-    if (result.success) {
-      // Manual mode: either MQTT was sent or physical actuation message
-      expect(result.message).toBeTruthy();
-    } else {
-      // Cooldown is active from a previous command in this test run
-      expect(result.message).toContain("Cooldown");
-    }
-  });
-
-  it("returns error for non-existent site", async () => {
-    const ctx = createPublicContext();
-    const caller = appRouter.createCaller(ctx);
-    const result = await caller.bess.command({ slug: "nao_existe", action: "on" });
-    expect(result.success).toBe(false);
-  });
-});
-
 describe("bess.toggleMode", () => {
   it("toggles between auto and manual for a site", async () => {
     const ctx = createPublicContext();
@@ -434,7 +385,7 @@ describe("bess.fusionsolarAlarms", () => {
 });
 
 describe("bess.integrationStatus", () => {
-  it("returns full integration status with fusionsolar, mqtt and sites", async () => {
+  it("returns full integration status with fusionsolar and sites", async () => {
     const ctx = createPublicContext();
     const caller = appRouter.createCaller(ctx);
     const status = await caller.bess.integrationStatus();
@@ -445,12 +396,6 @@ describe("bess.integrationStatus", () => {
     expect(status.fusionsolar).toHaveProperty("connected");
     expect(typeof status.fusionsolar.configured).toBe("boolean");
 
-    // MQTT status
-    expect(status).toHaveProperty("mqtt");
-    expect(status.mqtt).toHaveProperty("brokerHost");
-    expect(status.mqtt).toHaveProperty("brokerPort");
-    expect(typeof status.mqtt.brokerPort).toBe("number");
-
     // Sites status
     expect(status).toHaveProperty("sites");
     expect(Array.isArray(status.sites)).toBe(true);
@@ -460,10 +405,8 @@ describe("bess.integrationStatus", () => {
       expect(site).toHaveProperty("slug");
       expect(site).toHaveProperty("name");
       expect(site).toHaveProperty("fusionsolarConfigured");
-      expect(site).toHaveProperty("mqttConfigured");
       expect(site).toHaveProperty("controlMode");
       expect(typeof site.fusionsolarConfigured).toBe("boolean");
-      expect(typeof site.mqttConfigured).toBe("boolean");
     }
   });
 });

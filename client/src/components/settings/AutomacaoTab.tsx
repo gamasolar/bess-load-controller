@@ -30,8 +30,6 @@ export function AutomacaoTab() {
 
   const ruleQ = useControllerRule(slug).data;
   const ruled = ruleQ != null;
-  const hasAutomation = !!s?.site.mqttTopic;
-  const online = !!s?.state.sonoffOnline && !!s?.state.mqttConnected;
 
   return (
     <div className="space-y-4">
@@ -64,9 +62,7 @@ export function AutomacaoTab() {
                 <h2 className="text-base font-semibold">Modo de controle da bomba</h2>
                 <p className="text-sm text-muted-foreground mt-1">
                   Agora em <strong>{s.config.controlMode === "AUTO" ? "automático" : "manual"}</strong>.{" "}
-                  {!hasAutomation
-                    ? "Esta planta não tem automação instalada: a bomba é operada no local."
-                    : online ? "Automação com comunicação." : "Automação sem comunicação: comandos não chegam à bomba."}
+O painel não comanda a bomba: quem liga e desliga é o controlador da usina. O modo vale para a Fase 2.
                 </p>
                 <p className="text-xs text-muted-foreground mt-1">
                   A proteção de blackout continua valendo mesmo em modo manual.

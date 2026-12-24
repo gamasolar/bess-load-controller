@@ -107,11 +107,6 @@ export function SystemTab() {
                   tone={data.fusionsolar.lastTelemetryAt ? "ok" : "warn"}
                 />
                 <StatRow
-                  label="MQTT"
-                  value={data.mqtt.anySiteConnected ? "Conectado" : data.mqtt.configured ? "Desconectado" : "Não configurado"}
-                  tone={data.mqtt.anySiteConnected ? "ok" : "bad"}
-                />
-                <StatRow
                   label="Modo de controle"
                   value={<Badge variant="outline">{data.controlMode}</Badge>}
                   tone={data.controlMode === "v2" ? "ok" : "warn"}

@@ -107,13 +107,13 @@ describe("bess.energyTrend", () => {
   });
 });
 
-describe("simulateTick MQTT dispatch logic", () => {
-  it("simulateTick for auto_mqtt site (barragem) includes MQTT dispatch code path", async () => {
+describe("simulateTick", () => {
+  it("simulateTick for barragem returns valid readings", async () => {
     const ctx = createPublicContext();
     const caller = appRouter.createCaller(ctx);
 
-    // Run multiple ticks — the MQTT dispatch is inside the auto ON/OFF logic
-    // Since SOC is random, we can't guarantee a state change, but the code path should not crash
+    // SOC é aleatório: não dá para garantir troca de estado, só que o caminho não quebra.
+    // Desde 24/12/2026 o simulateTick não manda comando nenhum (a automação antiga saiu).
     const results = [];
     for (let i = 0; i < 10; i++) {
       const result = await caller.bess.simulateTick({ slug: SLUG_BARRAGEM });
@@ -132,7 +132,6 @@ describe("simulateTick MQTT dispatch logic", () => {
     const ctx = createPublicContext();
     const caller = appRouter.createCaller(ctx);
 
-    // piscinao is manual mode — MQTT dispatch should be skipped
     const results = [];
     for (let i = 0; i < 5; i++) {
       const result = await caller.bess.simulateTick({ slug: SLUG_PISCINAO });

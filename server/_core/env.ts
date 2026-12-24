@@ -21,10 +21,4 @@ export const ENV = {
     "https://la5.fusionsolar.huawei.com/thirdData",
   fusionsolarUsername: process.env.FUSIONSOLAR_USERNAME ?? "",
   fusionsolarSystemCode: process.env.FUSIONSOLAR_SYSTEM_CODE ?? "",
-
-  // MQTT Broker (Mosquitto on the self-hosted infra).
-  mqttBrokerHost: process.env.MQTT_BROKER_HOST ?? "",
-  mqttBrokerPort: parseInt(process.env.MQTT_BROKER_PORT ?? "1883", 10),
-  mqttUsername: process.env.MQTT_USERNAME ?? "",
-  mqttPassword: process.env.MQTT_PASSWORD ?? "",
 };

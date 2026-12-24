@@ -15,10 +15,9 @@
 
 import { eq } from "drizzle-orm";
 import { getDb } from "./db";
-import { bessSites, bessState, bessConfig, bessActions } from "../drizzle/schema";
+import { bessSites, bessState, bessConfig } from "../drizzle/schema";
 import type { BessSite, BessState, BessConfig } from "../drizzle/schema";
 import { estimateCurrentSoc } from "./soc-estimator";
-import { sendMqttCommand } from "./mqtt-dispatch";
 
 export type ActionSource = "AUTO" | "MANUAL" | "BLACKOUT" | "SYSTEM";
 export type PumpState = "ON" | "OFF" | "UNKNOWN";
@@ -163,76 +162,33 @@ export function isWithinWindow(now: Date, startHHMM: string, endHHMM: string): b
 }
 
 /**
- * Aplica a decisão: envia comando MQTT (se for TURN_ON/OFF), registra em
- * bess_actions, atualiza bess_state (loadStatus, cooldownUntil, lastManeuverAt,
- * pumpOnSinceTimestamp).
+ * Aplica a decisão. Desde 24/12/2026 o painel não tem por onde comandar a carga:
+ * a automação antiga (Sonoff, via MQTT) foi aposentada e quem liga e desliga é o
+ * controlador da usina (Pi + relé). Por isso TURN_ON/TURN_OFF só ficam anotados em
+ * lastDecision, sem comando, sem linha em bess_actions e sem mexer em loadStatus,
+ * cooldown ou horário de manobra. O comando pelo relé é a Fase 2 (CLAUDE.md §7, 12b).
  *
  * Pra Decision.kind === "NONE", apenas atualiza lastDecision (não cria action).
  */
 export async function applyDecision(
   runtime: SiteRuntimeState,
   decision: Decision,
-  source: ActionSource,
-  userId?: number,
+  _source: ActionSource,
+  _userId?: number,
 ): Promise<{ success: boolean; message: string }> {
   const db = await getDb();
   if (!db) return { success: false, message: "DB indisponível" };
 
-  const { site, state, soc, socSource } = runtime;
-  const now = new Date();
+  const { site } = runtime;
 
   if (decision.kind === "NONE") {
     await db.update(bessState).set({ lastDecision: decision.reason }).where(eq(bessState.siteId, site.id));
     return { success: true, message: decision.reason };
   }
 
-  const desiredAction = decision.kind === "TURN_ON" ? "ON" : "OFF";
-
-  let mqttResult: { success: boolean; message: string } = {
-    success: true,
-    message: "Sem MQTT (site sem hardware)",
-  };
-
-  if (site.mqttTopic) {
-    mqttResult = await sendMqttCommand(site.id, site.mqttTopic, desiredAction, `controlEngine:${source}`);
-  }
-
-  // Registra ação mesmo se MQTT falhar — auditoria > sucesso operacional.
-  await db.insert(bessActions).values({
-    siteId: site.id,
-    source,
-    action: decision.kind,
-    socAtTime: soc !== null ? Math.round(soc) : null,
-    socSource: socSource ?? "REAL",
-    pumpStateBefore: state.sonoffPower,
-    pumpStateAfter: mqttResult.success ? desiredAction : state.sonoffPower,
-    reason: decision.reason.slice(0, 255),
-    userId: userId ?? null,
-    metadata: site.mqttTopic ? { mqttTopic: site.mqttTopic, mqttMessage: mqttResult.message } : null,
-  });
-
-  if (mqttResult.success) {
-    const cooldownMs = runtime.config.cooldownAcao * 60_000;
-    const updates: Partial<typeof bessState.$inferInsert> = {
-      loadStatus: desiredAction === "ON" ? "on" : "off",
-      lastManeuverAt: now,
-      cooldownUntil: new Date(now.getTime() + cooldownMs),
-      lastDecision: `${decision.kind}: ${decision.reason}`,
-    };
-    if (decision.kind === "TURN_ON") {
-      updates.pumpOnSinceTimestamp = now;
-    } else {
-      updates.pumpOnSinceTimestamp = null;
-    }
-    await db.update(bessState).set(updates).where(eq(bessState.siteId, site.id));
-  } else {
-    await db
-      .update(bessState)
-      .set({ lastDecision: `${decision.kind} FALHOU: ${mqttResult.message}` })
-      .where(eq(bessState.siteId, site.id));
-  }
-
-  return mqttResult;
+  const message = `${decision.kind} não enviado: o painel não comanda a carga (quem comanda é o controlador da usina). ${decision.reason}`;
+  await db.update(bessState).set({ lastDecision: message.slice(0, 255) }).where(eq(bessState.siteId, site.id));
+  return { success: false, message };
 }
 
 /**
