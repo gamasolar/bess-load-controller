@@ -2,6 +2,11 @@ import { describe, it, expect } from "vitest";
 import { appRouter } from "./routers";
 import type { TrpcContext } from "./_core/context";
 
+// Rotas de relatório e da FusionSolar exigem admin desde 24/12/2026.
+function createAdminContext(): TrpcContext {
+  return { ...createPublicContext(), user: { id: 1, role: "admin", openId: "teste@exemplo", email: "teste@exemplo", name: "Teste" } as TrpcContext["user"] };
+}
+
 function createPublicContext(): TrpcContext {
   return {
     user: null,
@@ -17,7 +22,7 @@ function createPublicContext(): TrpcContext {
 
 describe("fetchFusionSolarData logic", () => {
   it("fusionsolarFetch returns error for non-existent site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     const result = await caller.bess.fusionsolarFetch({ slug: "site-inexistente" });
     expect(result.success).toBe(false);
@@ -25,7 +30,7 @@ describe("fetchFusionSolarData logic", () => {
   });
 
   it("fusionsolarFetch attempts to fetch data for configured site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     // piscinao now has a real plantCode, so it will attempt to fetch (may fail due to API rate limit)
     const result = await caller.bess.fusionsolarFetch({ slug: "piscinao" });
@@ -36,7 +41,7 @@ describe("fetchFusionSolarData logic", () => {
 
 
   it("fusionsolarFetch attempts auto-discovery when inverter IDs are missing", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     // barragem has fusionsolarPlantCode set but fusionsolarInverterIds is null
     // This will attempt auto-discovery via the FusionSolar API

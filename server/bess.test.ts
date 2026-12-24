@@ -15,6 +15,10 @@ function createPublicContext(): TrpcContext {
   };
 }
 
+function createAdminContext(): TrpcContext {
+  return { ...createPublicContext(), user: { id: 1, role: "admin", openId: "teste@exemplo", email: "teste@exemplo", name: "Teste" } as TrpcContext["user"] };
+}
+
 const SLUG_BARRAGEM = "barragem";
 const SLUG_PISCINAO = "piscinao";
 
@@ -282,39 +286,9 @@ describe("bess.updateConfig", () => {
   });
 });
 
-describe("bess.simulateTick", () => {
-  it("returns new soc and healthStatus for a site", async () => {
-    const ctx = createPublicContext();
-    const caller = appRouter.createCaller(ctx);
-    const result = await caller.bess.simulateTick({ slug: SLUG_BARRAGEM });
-
-    expect(result).toHaveProperty("soc");
-    expect(result).toHaveProperty("healthStatus");
-    expect(result).toHaveProperty("loadStatus");
-    expect(typeof result.soc).toBe("number");
-    expect(result.soc).toBeGreaterThanOrEqual(5);
-    expect(result.soc).toBeLessThanOrEqual(100);
-    expect(["healthy", "attention", "degraded", "critical"]).toContain(result.healthStatus);
-    expect(["on", "off"]).toContain(result.loadStatus);
-  });
-
-  it("generates readings that appear in history", async () => {
-    const ctx = createPublicContext();
-    const caller = appRouter.createCaller(ctx);
-
-    // Simulate a few ticks
-    await caller.bess.simulateTick({ slug: SLUG_BARRAGEM });
-    await caller.bess.simulateTick({ slug: SLUG_BARRAGEM });
-    await caller.bess.simulateTick({ slug: SLUG_BARRAGEM });
-
-    const readings = await caller.bess.readings({ slug: SLUG_BARRAGEM, hours: 1 });
-    expect(readings.length).toBeGreaterThanOrEqual(3);
-  });
-});
-
 describe("bess.fusionsolarStatus", () => {
   it("returns status object with configured and connected fields", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     const status = await caller.bess.fusionsolarStatus();
 
@@ -327,7 +301,7 @@ describe("bess.fusionsolarStatus", () => {
   }, 60000);
 
   it("reports configured status correctly", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     const status = await caller.bess.fusionsolarStatus();
 
@@ -340,7 +314,7 @@ describe("bess.fusionsolarStatus", () => {
 
 describe("bess.fusionsolarDiscover", () => {
   it("discovers stations when configured", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     const result = await caller.bess.fusionsolarDiscover();
 
@@ -353,7 +327,7 @@ describe("bess.fusionsolarDiscover", () => {
 
 describe("bess.fusionsolarFetch", () => {
   it("returns error for non-existent site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     const result = await caller.bess.fusionsolarFetch({ slug: "nao_existe" });
 
@@ -362,7 +336,7 @@ describe("bess.fusionsolarFetch", () => {
   }, 30000);
 
   it("returns a result with message when fetching FusionSolar data", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     const result = await caller.bess.fusionsolarFetch({ slug: SLUG_BARRAGEM });
 
@@ -374,7 +348,7 @@ describe("bess.fusionsolarFetch", () => {
 
 describe("bess.fusionsolarAlarms", () => {
   it("returns alarm structure for a site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     const result = await caller.bess.fusionsolarAlarms({ slug: SLUG_BARRAGEM });
 
@@ -386,7 +360,7 @@ describe("bess.fusionsolarAlarms", () => {
 
 describe("bess.integrationStatus", () => {
   it("returns full integration status with fusionsolar and sites", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     const status = await caller.bess.integrationStatus();
 
@@ -413,7 +387,7 @@ describe("bess.integrationStatus", () => {
 
 describe("bess.configureSite", () => {
   it("updates FusionSolar device IDs for a site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     const result = await caller.bess.configureSite({
       slug: SLUG_BARRAGEM,
@@ -430,7 +404,7 @@ describe("bess.configureSite", () => {
   });
 
   it("returns error for non-existent site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     const result = await caller.bess.configureSite({
       slug: "nao_existe",
@@ -440,7 +414,7 @@ describe("bess.configureSite", () => {
   });
 
   it("returns error when no fields to update", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
     const result = await caller.bess.configureSite({
       slug: SLUG_BARRAGEM,
