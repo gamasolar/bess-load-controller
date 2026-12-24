@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Barragem: informa ao painel a regra que a guarda está aplicando (GET /regra.json).
+"""Informa ao painel a regra que a guarda está aplicando (GET /regra.json) e o último estado do relé
+e do contator que a guarda leu (GET /rele.json). Serve à Barragem e ao Piscinão.
 
 Só leitura. Não fala com relé nem com o logger, não mexe na guarda e não precisa reiniciá-la.
 Lê três coisas que já existem no Pi:
@@ -8,6 +9,9 @@ Lê três coisas que já existem no Pi:
   3. o horário em que a guarda subiu, para avisar quando a regra foi alterada e ainda não vale;
   4. /var/lib/bess/guarda.estado.json (hora da última manobra de cada carga e partidas dos poços no dia),
      para a tela dizer quando a próxima manobra fica liberada.
+GET /rele.json devolve a última leitura do relé e das entradas que a guarda gravou no guarda.csv, para o
+painel mostrar o contator sem abrir uma segunda conexão ao relé (o relé do Piscinão perde a rede com
+dois clientes; teste de 22–23/12/2026). Nada novo é lido do relé: é a linha que a guarda já escreveu.
 GET /manobras.json?dias=N (1–31, padrão 2) devolve as manobras do guarda.csv (LIGA e DESLIGA de cada
 carga), lendo o arquivo do fim para o começo só até o dia pedido.
 Os padrões abaixo repetem os de /opt/bess/guarda.py (v2.1) para o caso de faltar a variável.
@@ -37,18 +41,57 @@ def ambiente():
     return env
 
 
-def ultima_linha():
+def cargas_ativas(env):
+    """Cargas na ordem em que a guarda grava a coluna estado ("bombas/poços"), com o canal de cada uma."""
+    c = []
+    if env.get("BOMBAS_ATIVO", "1") == "1":
+        c.append(("bombas", 0))
+    if env.get("POCOS_ATIVO", "1") == "1":
+        c.append(("pocos", int(env.get("POCOS_CANAL", "1"))))
+    return c
+
+
+def ler_ultima():
+    with open(CSV, "rb") as f:
+        f.seek(0, 2); f.seek(max(0, f.tell() - 4096))
+        linhas = f.read().decode("utf-8", "replace").strip().splitlines()
+    return linhas[-1].split(",", 6)
+
+
+def ultima_linha(env=None):
     try:
-        with open(CSV, "rb") as f:
-            f.seek(0, 2); f.seek(max(0, f.tell() - 4096))
-            linhas = f.read().decode("utf-8", "replace").strip().splitlines()
-        hora, soc, estado, acao, rele, di, motivo = linhas[-1].split(",", 6)
-        cargas = estado.split("/")
+        hora, soc, estado, acao, rele, di, motivo = ler_ultima()
+        nomes = [n for n, _ in cargas_ativas(env or ambiente())]
+        por_carga = dict(zip(nomes, estado.split("/")))
         return {"hora": hora, "soc": float(soc) if soc else None,
-                "bombas": cargas[0] if cargas else None, "pocos": cargas[1] if len(cargas) > 1 else None,
+                "bombas": por_carga.get("bombas"), "pocos": por_carga.get("pocos"),
                 "manual": motivo.startswith("modo: manual"), "idade_s": round(time.time() - os.path.getmtime(CSV))}
     except Exception as e:
         return {"erro": str(e)[:80]}
+
+
+def bits(txt):
+    """"10" -> [True, False]; "?" (a guarda não conseguiu ler) -> None."""
+    return [c == "1" for c in txt] if txt and all(c in "01" for c in txt) else None
+
+
+def rele():
+    """Última leitura do relé e das entradas gravada pela guarda. Só lê o guarda.csv."""
+    env = ambiente()
+    try:
+        hora, soc, estado, acao, rl, di, motivo = ler_ultima()
+    except Exception as e:
+        return {"erro": str(e)[:80]}
+    reles, entradas = bits(rl.strip()), bits(di.strip())
+    nomes = cargas_ativas(env)
+    por_carga = dict(zip([n for n, _ in nomes], estado.split("/")))
+    return {
+        "hora": hora, "idade_s": round(time.time() - os.path.getmtime(CSV)),
+        "ok": reles is not None and entradas is not None,
+        "reles": reles, "entradas": entradas,
+        # Na guarda, a entrada n é o retorno do contator do relé n.
+        "cargas": {n: {"canal": c, "estado": por_carga.get(n)} for n, c in nomes},
+    }
 
 
 def memoria():
@@ -150,7 +193,7 @@ def montar():
             "liga": num("POCOS_LIGA"), "desliga": num("POCOS_PARA"), "ini": e["POCOS_INI"], "fim": e["POCOS_FIM"],
             "min_entre_min": int(num("POCOS_MIN_ENTRE")), "max_partidas": int(num("POCOS_MAX_PARTIDAS")),
             "desliga_manual": num("POCOS_PARA_MANUAL")},
-        "agora": ultima_linha(),
+        "agora": ultima_linha(e),
         "memoria": memoria(),
     }
 
@@ -160,6 +203,8 @@ class H(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         if url.path == "/regra.json":
             gerar = montar
+        elif url.path == "/rele.json":
+            gerar = rele
         elif url.path == "/manobras.json":
             try:
                 dias = int(urllib.parse.parse_qs(url.query).get("dias", ["2"])[0])
