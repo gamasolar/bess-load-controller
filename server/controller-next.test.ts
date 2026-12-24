@@ -106,3 +106,38 @@ describe("controllerNext — ligada no quadro", () => {
     expect(out.map((a) => a.label)).toEqual(["Controlador", "Bombas"]);
   });
 });
+
+describe("controllerNext — Piscinão (guarda só com a rede dos poços)", () => {
+  // Regra real do Pi do Piscinão em 24/12/2026: poços 60/35, 00:00–24:00, 30 min, até 3 partidas; manual 30.
+  const pisc = (st: Partial<NextRule["state"]>, extra: Partial<NextRule> = {}): NextRule => ({
+    running: true, mode: "auto", pumps: null,
+    wells: { on: 60, off: 35, from: "00:00", to: "24:00", minGapMin: 30, maxStarts: 3, offManual: 30 },
+    state: { pumps: null, wells: "ON", soc: 92, pumpsLastChangeAt: null, wellsLastChangeAt: null, wellsStartsToday: 1 },
+    ...extra, ...{ state: { pumps: null, wells: "ON", soc: 92, pumpsLastChangeAt: null, wellsLastChangeAt: null, wellsStartsToday: 1, ...st } },
+  });
+  it("só a linha dos poços, sem inventar bombas", () => {
+    const out = controllerNext(pisc({}), { now: at("02:00"), batteryKw: null, kwhPerPct: 3.5 });
+    expect(out.map((a) => a.key)).toEqual(["wells"]);
+    expect(out[0].text).toContain("35%");
+  });
+  it("poços ligados no quadro com o relé aberto: avisa com o piso dos poços, não o das bombas", () => {
+    // 50% → 35% a 10 kW com 3,5 kWh por ponto: ~5 h, dentro do horizonte da estimativa.
+    const out = controllerNext(pisc({ wells: "OFF", soc: 50 }), { now: at("10:00"), batteryKw: -10, kwhPerPct: 3.5, panel: { wells: true } });
+    expect(out).toHaveLength(1);
+    expect(out[0].panel).toBe(true);
+    expect(out[0].text).toContain("35%");
+  });
+  it("programa do Pi parado: aviso único, sem linha de bombas", () => {
+    const out = controllerNext(pisc({}, { running: false }), { now: at("10:00"), batteryKw: null, kwhPerPct: 3.5 });
+    expect(out.map((a) => [a.key, a.label])).toEqual([["wells", "Controlador"]]);
+  });
+});
+
+describe("controllerNext — Barragem: poços ligados no quadro usam o piso deles", () => {
+  it("não o das bombas", () => {
+    const out = controllerNext(rule({ soc: 70, wells: "OFF" }), { now: at("10:00"), batteryKw: -10, kwhPerPct: 1.75, panel: { wells: true } });
+    const w = out.find((a) => a.key === "wells")!;
+    expect(w.text).toContain("50%");
+    expect(w.text).not.toContain("40%");
+  });
+});

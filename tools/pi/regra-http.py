@@ -187,8 +187,10 @@ def montar():
         sha = hashlib.sha256(f.read()).hexdigest()[:16]
     return {
         "guarda": {"ativa": ativo == "active", "sha16": sha, "desde": inicio, "regra_pendente": pendente},
-        "bombas": {"liga": num("SOC_ARMA"), "desliga": num("SOC_PARA"), "ini": e["HORA_INI"], "fim": e["HORA_FIM"],
-                   "min_entre_min": int(num("MIN_ENTRE_MANOBRAS"))},
+        # Planta sem bombas na guarda (Piscinão, BOMBAS_ATIVO=0): null, para o painel não mostrar os padrões do programa.
+        "bombas": None if e.get("BOMBAS_ATIVO", "1") != "1" else {
+            "liga": num("SOC_ARMA"), "desliga": num("SOC_PARA"), "ini": e["HORA_INI"], "fim": e["HORA_FIM"],
+            "min_entre_min": int(num("MIN_ENTRE_MANOBRAS"))},
         "pocos": None if e["POCOS_ATIVO"] != "1" else {
             "liga": num("POCOS_LIGA"), "desliga": num("POCOS_PARA"), "ini": e["POCOS_INI"], "fim": e["POCOS_FIM"],
             "min_entre_min": int(num("POCOS_MIN_ENTRE")), "max_partidas": int(num("POCOS_MAX_PARTIDAS")),

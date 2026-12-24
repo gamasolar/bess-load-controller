@@ -16,7 +16,8 @@ const carga = z.object({
 });
 const resposta = z.object({
   guarda: z.object({ ativa: z.boolean(), sha16: z.string(), desde: z.number().nullable(), regra_pendente: z.boolean() }),
-  bombas: carga,
+  // null: a guarda desta planta não controla bombas (Piscinão: só a rede dos poços). Serviço antigo sempre manda.
+  bombas: carga.nullable(),
   pocos: carga.extend({ max_partidas: z.number(), desliga_manual: z.number() }).nullable(),
   agora: z.object({
     hora: z.string().optional(), soc: z.number().nullable().optional(),
@@ -36,7 +37,8 @@ export interface ControllerRule {
   pending: boolean;
   version: string;
   mode: "auto" | "manual" | null;
-  pumps: { on: number; off: number; from: string; to: string; minGapMin: number };
+  /** null = a guarda desta planta não controla bombas (Piscinão). */
+  pumps: { on: number; off: number; from: string; to: string; minGapMin: number } | null;
   wells: { on: number; off: number; from: string; to: string; minGapMin: number; maxStarts: number; offManual: number } | null;
   state: {
     pumps: "ON" | "OFF" | null; wells: "ON" | "OFF" | null;
@@ -69,7 +71,7 @@ export function parseControllerRule(raw: unknown): ControllerRule {
     pending: r.guarda.regra_pendente,
     version: r.guarda.sha16,
     mode: r.agora.erro || r.agora.manual == null ? null : r.agora.manual ? "manual" : "auto",
-    pumps: { on: r.bombas.liga, off: r.bombas.desliga, from: r.bombas.ini, to: r.bombas.fim, minGapMin: r.bombas.min_entre_min },
+    pumps: r.bombas && { on: r.bombas.liga, off: r.bombas.desliga, from: r.bombas.ini, to: r.bombas.fim, minGapMin: r.bombas.min_entre_min },
     wells: r.pocos && {
       on: r.pocos.liga, off: r.pocos.desliga, from: r.pocos.ini, to: r.pocos.fim, minGapMin: r.pocos.min_entre_min,
       maxStarts: r.pocos.max_partidas, offManual: r.pocos.desliga_manual,

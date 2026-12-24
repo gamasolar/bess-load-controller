@@ -60,3 +60,18 @@ describe("parseControllerActions", () => {
     expect(() => parseControllerActions({ desde: "x", truncado: false, eventos: [{ hora: "x", carga: "bombas", acao: "ARMA", soc: 1, motivo: "", modo: null }] })).toThrow();
   });
 });
+
+describe("parseControllerRule — planta sem bombas na guarda", () => {
+  it("Piscinão: bombas null vira pumps null; poços com a regra real", () => {
+    const r = parseControllerRule({
+      guarda: { ativa: true, sha16: "e43d6340909500cb", desde: 1797514713, regra_pendente: false },
+      bombas: null,
+      pocos: { liga: 60, desliga: 35, ini: "00:00", fim: "24:00", min_entre_min: 30, max_partidas: 3, desliga_manual: 30 },
+      agora: { hora: "2026-12-24 00:43:50", soc: 92.5, bombas: null, pocos: "ON", manual: false, idade_s: 23 },
+    });
+    expect(r.pumps).toBeNull();
+    expect(r.wells).toMatchObject({ on: 60, off: 35, from: "00:00", to: "24:00" });
+    expect(r.state.wells).toBe("ON");
+    expect(r.state.pumps).toBeNull();
+  });
+});

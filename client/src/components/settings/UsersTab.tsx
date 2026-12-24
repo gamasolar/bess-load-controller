@@ -408,7 +408,7 @@ function InvitationsList() {
   return (
     <Card className="border-border">
       <CardContent className="p-4">
-        <h2 className="text-sm font-semibold mb-3">Convites pendentes</h2>
+        <h2 className="text-sm font-semibold mb-3">Convites</h2>
         <div className="space-y-2">
           {data.map((i) => {
             const isUsed = !!i.usedAt;
@@ -422,7 +422,7 @@ function InvitationsList() {
             return (
               <div key={i.id} className="flex items-center gap-3 border border-border rounded-md p-2 text-xs">
                 <Badge className={tone}>{status}</Badge>
-                <Badge variant="outline">{i.role}</Badge>
+                <Badge variant="outline">{i.role === "admin" ? "administrador" : "usuário"}</Badge>
                 <span className="text-muted-foreground flex-1 truncate font-mono">{inviteUrl(i.token).slice(0, 60)}…</span>
                 <span className="text-muted-foreground">{i.expiresAt ? `expira ${fmt(i.expiresAt)}` : "sem expiração"}</span>
                 {!isUsed && !isExpired && (

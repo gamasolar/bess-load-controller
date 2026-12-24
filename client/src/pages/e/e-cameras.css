@@ -149,3 +149,12 @@
   .cam-presets,.cam-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (prefers-reduced-motion:reduce){.cam-tag[data-tone="live"] i,.cam-spin{animation:none}}
+
+/* Controle deslizante com trilho visível nos dois temas (o estilo padrão do navegador some com o reset global). */
+.cam-range input{-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
+.cam-range input:disabled{cursor:not-allowed;opacity:.5}
+.cam-range input::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--line)}
+.cam-range input::-moz-range-track{height:6px;border-radius:3px;background:var(--line)}
+.cam-range input::-moz-range-progress{height:6px;border-radius:3px;background:var(--brandedge)}
+.cam-range input::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;background:var(--brand);border:2px solid var(--card);box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.cam-range input::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--brand);border:2px solid var(--card)}

@@ -58,6 +58,8 @@ export interface PlantData {
   mode: string;
   /** Planta com controlador que informa a regra, mas sem leitura agora: não mostrar faixa nenhuma. */
   ruleMissing: boolean;
+  /** Nome da carga da faixa floor/religa quando não é a carga principal (Piscinão: "Poços"). */
+  regraCarga?: string;
   /** Próxima ação de cada carga segundo o controlador da usina ("pumps", "wells"). */
   next: Array<{ key: string; text: string }> | null;
   pv: number | null;
@@ -79,7 +81,7 @@ export interface PlantData {
   bomba: { name: string; many: boolean; cv: string; sys: boolean; on: boolean | null; kw: number | null; relay: string | null; contactor: Contator; semConsumo?: boolean };
   /** Rede dos poços. on = null quando não há como saber (sem retorno e sem medição própria). */
   /** semConsumo: o contator diz fechado, mas o consumo medido não é o de carga rodando (proteção, boia, chave). */
-  rede: { name: string; desc: string; on: boolean | null; kw: number | null; k: string; contactor: Contator; semConsumo?: boolean };
+  rede: { name: string; desc: string; on: boolean | null; kw: number | null; k: string; contactor: Contator; semConsumo?: boolean; sys?: boolean };
   loggerOk: boolean;
   alarmCount: number;
   alarmText: string;
@@ -264,8 +266,10 @@ function cargas(d: PlantData, recente: boolean): Vals[] {
   const manual = d.mode === "MANUAL";
   const chip = { modo: manual ? "Manual" : "Automático", modoBg: manual ? AVISO : "var(--track)", modoCor: manual ? "#252324" : "var(--ink2)" };
   // Sem leitura da regra do controlador, o modo não é o do banco do painel: a tela esconde o modo e diz que não sabe.
-  const temModo = A.sys && !d.ruleMissing;
-  const semRegra = A.sys && d.ruleMissing ? "Sem leitura recente da regra do controlador da usina." : "";
+  // Planta com controlador: alguma carga é ligada e desligada por ele (Barragem: bombas e poços; Piscinão: poços).
+  const ctl = A.sys || !!R.sys;
+  const temModo = ctl && !d.ruleMissing;
+  const semRegra = ctl && d.ruleMissing ? "Sem leitura recente da regra do controlador da usina." : "";
   const fonte = (c: Contator, relay: string | null) => (c ? ` · contator ${c}` : relay ? ` · relé ${relay}` : " · pelo consumo");
   const aTxt = A.on === true && A.semConsumo ? `Contator fechado, sem consumo ${A.many ? "das bombas" : "da bomba"}`
     : A.on === true ? (A.many ? "Ligadas" : "Ligada") + fonte(A.contactor, A.sys ? A.relay : null)
@@ -276,16 +280,16 @@ function cargas(d: PlantData, recente: boolean): Vals[] {
     nome: `${A.name} ${A.cv}`.trim(),
     estado: recente ? aTxt : "Sem leitura recente",
     cor: recente && A.on === true ? (A.semConsumo ? AVISO : "var(--ok)") : "var(--ink2)",
-    temModo, ...chip, botoes: A.sys, temProx: aProx !== "", prox: aProx,
+    temModo: temModo && A.sys, ...chip, botoes: A.sys, temProx: aProx !== "", prox: aProx,
   };
   const rTxt = R.on === true && R.semConsumo ? "Contator fechado, sem consumo dos poços"
     : R.on === true ? "Ligada" + fonte(R.contactor, null) : R.on === false ? "Desligada" + fonte(R.contactor, null) : "Sem medição própria e sem retorno do contator";
-  const rProx = semRegra || prox("wells");
+  const rProx = !R.sys ? "Operada em campo, sem comando pelo painel." : semRegra || prox("wells");
   const r = {
     nome: R.name,
     estado: recente ? rTxt : "Sem leitura recente",
     cor: recente && R.on === true ? (R.semConsumo ? AVISO : "var(--ok)") : "var(--ink2)",
-    temModo, ...chip, botoes: true, temProx: rProx !== "", prox: rProx,
+    temModo: temModo && !!R.sys, ...chip, botoes: !!R.sys, temProx: rProx !== "", prox: rProx,
   };
   return A.sys ? [a, r] : [r, a];
 }
@@ -328,7 +332,8 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
   const aOn = recente && A.on === true && !A.semConsumo, bOn = recente && R.on === true && !R.semConsumo;
   const aSem = recente && A.on === true && !!A.semConsumo, bSem = recente && R.on === true && !!R.semConsumo;
   const batOff = d.fresh && d.batOff;
-  const temRegra = A.sys && !d.ruleMissing;
+  const ctl = A.sys || !!R.sys;
+  const temRegra = ctl && !d.ruleMissing;
 
   const ligadas: string[] = [];
   if (aOn) ligadas.push(A.name);
@@ -369,9 +374,10 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
     temRodape: true,
     rodape: pv == null ? "Sem leitura recente dos inversores." : pico > 0 ? `Anel em relação ao pico de hoje, ${f(pico)} kW.` : "Sem geração hoje até agora.",
   };
-  const regraTxt = !A.sys ? "Nesta planta não há regra automática: as cargas são ligadas em campo."
+  const regraJanela = d.win === "00:00 às 24:00" ? "o dia todo" : `das ${d.win}`;
+  const regraTxt = !ctl ? "Nesta planta não há regra automática: as cargas são ligadas em campo."
     : d.ruleMissing ? "Sem leitura recente da regra do controlador da usina."
-    : `${A.name} ligam em ${d.religa}% e param em ${d.floor}%, das ${d.win}.`;
+    : `${d.regraCarga ?? A.name} ligam em ${d.religa}% e param em ${d.floor}%, ${regraJanela}.`;
   const bateria = {
     titulo: batNome, lado: bat == null ? "" : batEstado,
     aria: soc == null ? `${batNome}, sem leitura` : `${batNome} com ${Math.round(soc)} por cento de carga`,
@@ -416,8 +422,8 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
     pins: art.pins.map(pin), pinsCel: art.pinsCel.map(pin),
     irr: irrigacao(d),
     cargas: cargas(d, recente),
-    cmdNota: A.sys
-      ? "Só leitura. Quem liga e desliga hoje é o controlador da usina; o comando pelo painel entra na próxima fase."
+    cmdNota: ctl
+      ? `Só leitura. Quem liga e desliga ${A.sys ? "hoje" : "a rede dos poços"} é o controlador da usina; o comando pelo painel entra na próxima fase.${A.sys ? "" : ` ${A.name} é operada em campo.`}`
       : "Só leitura. Nesta planta as cargas são ligadas em campo.",
     mostradores: [inversores, bateria, consumo], soBateria: [bateria],
     kpis: [
@@ -454,7 +460,9 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
     aNome: A.name, aKw: !recente ? "sem leitura" : A.semConsumo ? "sem consumo" : kw(A.kw, A.on, A.many), aSub: A.cv,
     bNome: "Poços", bKw: !recente ? "sem leitura" : R.semConsumo ? "sem consumo" : R.kw != null ? `${f(R.kw)} kW` : R.on === true ? "ligados" : R.on === false ? "desligados" : "sem medição", bSub: R.desc,
     loggerSub: d.loggerOk ? `lê inversores e bateria · última leitura ${hm(d.readAt)}` : "sem leitura direta agora · valores da nuvem",
-    releSub: !A.sys || A.relay == null ? "sem relé supervisionado nesta planta" : `aciona ${kaNome} · relé ${A.relay}${A.contactor ? ` · contator ${A.contactor}` : ""}`,
-    ctrlSub: !A.sys ? "nesta planta as cargas são ligadas em campo" : d.ruleMissing ? "sem leitura recente da regra" : `modo ${d.mode === "MANUAL" ? "manual" : "automático"} · decide na usina, sem depender da internet`,
+    releSub: A.sys && A.relay != null ? `aciona ${kaNome} · relé ${A.relay}${A.contactor ? ` · contator ${A.contactor}` : ""}`
+      : !A.sys && R.sys ? `aciona ${R.k} (rede dos poços) · contator ${R.contactor ?? "sem retorno"}`
+      : "sem relé supervisionado nesta planta",
+    ctrlSub: !ctl ? "nesta planta as cargas são ligadas em campo" : d.ruleMissing ? "sem leitura recente da regra" : `modo ${d.mode === "MANUAL" ? "manual" : "automático"} · decide na usina, sem depender da internet`,
   };
 }
