@@ -246,7 +246,7 @@ function AvatarUploader({ user, onChanged }: { user: UserRow; onChanged: (url: s
             <Upload className="w-3.5 h-3.5" /> {preview ? "Trocar" : "Enviar"}
           </Button>
           {preview && (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={removeAvatar} className="gap-1.5 text-red-400">
+            <Button variant="ghost" size="sm" disabled={busy} onClick={removeAvatar} className="gap-1.5 text-destructive">
               <X className="w-3.5 h-3.5" /> Remover
             </Button>
           )}
@@ -305,7 +305,7 @@ function EditUser({ user }: { user: UserRow }) {
                   Admin
                 </Button>
               </div>
-              {isSelf && <p className="text-xs text-amber-400 mt-1">Você não pode demover a si mesmo.</p>}
+              {isSelf && <p className="text-xs text-warn mt-1">Você não pode demover a si mesmo.</p>}
             </div>
           </div>
           <DialogFooter>
@@ -375,7 +375,7 @@ function ToggleDisabled({ user }: { user: UserRow }) {
   return (
     <>
       <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label={user.disabled ? "Reativar" : "Desativar"}>
-        {user.disabled ? <Power className="w-3.5 h-3.5 text-emerald-400" /> : <Trash2 className="w-3.5 h-3.5 text-red-400" />}
+        {user.disabled ? <Power className="w-3.5 h-3.5 text-ok" /> : <Trash2 className="w-3.5 h-3.5 text-destructive" />}
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
@@ -406,7 +406,7 @@ function InvitationsList() {
   });
   if (!data || data.length === 0) return null;
   return (
-    <Card className="border-white/5">
+    <Card className="border-border">
       <CardContent className="p-4">
         <h2 className="text-sm font-semibold mb-3">Convites pendentes</h2>
         <div className="space-y-2">
@@ -416,11 +416,11 @@ function InvitationsList() {
             const status = isUsed
               ? (i.usedByUserId === 0 ? "REVOGADO" : "USADO")
               : isExpired ? "EXPIRADO" : "PENDENTE";
-            const tone = status === "PENDENTE" ? "bg-blue-500/15 text-blue-300"
-                       : status === "USADO" ? "bg-emerald-500/15 text-emerald-300"
-                       : "bg-zinc-500/15 text-zinc-300";
+            const tone = status === "PENDENTE" ? "bg-info/15 text-info"
+                       : status === "USADO" ? "bg-ok/15 text-ok"
+                       : "bg-muted/15 text-foreground";
             return (
-              <div key={i.id} className="flex items-center gap-3 border border-white/5 rounded-md p-2 text-xs">
+              <div key={i.id} className="flex items-center gap-3 border border-border rounded-md p-2 text-xs">
                 <Badge className={tone}>{status}</Badge>
                 <Badge variant="outline">{i.role}</Badge>
                 <span className="text-muted-foreground flex-1 truncate font-mono">{inviteUrl(i.token).slice(0, 60)}…</span>
@@ -435,7 +435,7 @@ function InvitationsList() {
                       <Copy className="w-3 h-3" />
                     </Button>
                     <Button
-                      variant="ghost" size="sm" className="h-7 text-red-400"
+                      variant="ghost" size="sm" className="h-7 text-destructive"
                       onClick={() => revoke.mutate({ token: i.token })}
                       disabled={revoke.isPending}
                     >
@@ -464,16 +464,16 @@ export function UsersTab() {
         <CreateInvite />
       </div>
 
-      <Card className="border-white/5">
+      <Card className="border-border">
         <CardContent className="p-0">
           {isLoading && <p className="p-4 text-sm text-muted-foreground">Carregando…</p>}
           {data?.map((u) => (
-            <div key={u.id} className="flex items-center gap-3 px-4 py-3 border-b border-white/5 last:border-0">
+            <div key={u.id} className="flex items-center gap-3 px-4 py-3 border-b border-border last:border-0">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold truncate">{u.name ?? u.email ?? u.openId}</span>
-                  {u.disabled && <Badge variant="outline" className="text-zinc-500">DESATIVADO</Badge>}
-                  <Badge className={u.role === "admin" ? "bg-blue-500/15 text-blue-300" : "bg-zinc-500/15 text-zinc-300"}>
+                  {u.disabled && <Badge variant="outline" className="text-muted-foreground">DESATIVADO</Badge>}
+                  <Badge className={u.role === "admin" ? "bg-info/15 text-info" : "bg-muted/15 text-foreground"}>
                     {u.role === "admin" ? "ADMIN" : "USUÁRIO"}
                   </Badge>
                 </div>

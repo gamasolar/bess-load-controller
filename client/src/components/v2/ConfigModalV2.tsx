@@ -110,14 +110,14 @@ export function AutomationConfigForm({
     <>
       <div className="space-y-4">
         {ruled && (
-          <p className="text-xs text-muted-foreground rounded-md border border-white/10 px-3 py-2">
+          <p className="text-xs text-muted-foreground rounded-md border border-border px-3 py-2">
             Nesta planta quem liga e desliga as cargas é o controlador da usina. A regra dele aparece na tela da planta;
             aqui ficam só os ajustes de leitura do painel.
           </p>
         )}
         {groups.map((group) => (
           <div key={group.title} className="space-y-4">
-            {showGroupTitles && <h3 className="text-sm font-semibold pt-2 border-t border-white/10 first:border-0">{group.title}</h3>}
+            {showGroupTitles && <h3 className="text-sm font-semibold pt-2 border-t border-border first:border-0">{group.title}</h3>}
             {group.fields.map(({ k, label, min, max, step, suffix, helpText }) => (
               <div key={k} className="grid grid-cols-2 items-start gap-3">
                 <Label htmlFor={`${slug}-${k}`} className="pt-2">{label}</Label>
@@ -142,7 +142,7 @@ export function AutomationConfigForm({
           </div>
         ))}
 
-        {!ruled && showGroupTitles && <h3 className="text-sm font-semibold pt-2 border-t border-white/10">Janela de operação</h3>}
+        {!ruled && showGroupTitles && <h3 className="text-sm font-semibold pt-2 border-t border-border">Janela de operação</h3>}
         {!ruled && <div className="grid grid-cols-2 items-center gap-3">
           <Label htmlFor={`${slug}-horarioLiberacao`}>Janela de operação</Label>
           <div className="flex items-center gap-2">
