@@ -162,6 +162,9 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
     // Só dá para afirmar quando a outra carga não está ligada (o consumo é o total da planta).
     const aSem = aOn === true && k1 === "fechado" && load != null && !on.a(load) && bOn !== true;
     const bSem = bOn === true && redeK === "fechado" && load != null && !!on.b && !on.b(load) && aOn !== true;
+    // Contator dos poços fechado com a carga principal ligada pelo consumo (Piscinão: bomba do café): o total não
+    // separa as duas, e contator fechado não prova poço rodando (23/12: parados com o contator fechado).
+    const bJunto = bOn === true && redeK === "fechado" && !!on.b && aOn === true && k1 == null;
     // O consumo medido é o total da planta: só vira número de uma carga quando ela é a única ligada.
     const aKw = aOn === true && bOn !== true ? load : null;
     const bKw = bOn === true && aOn === false && on.b ? load : null;
@@ -210,7 +213,7 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
         sys: cfg.bomba.sys, on: aOn, kw: aKw, relay: cfg.bomba.sys ? relay : null, contactor: cfg.bomba.sys ? k1 : null,
         semConsumo: aSem,
       },
-      rede: { name: cfg.rede.name, desc: cfg.rede.desc, on: bOn, kw: bKw, k: cfg.rede.k, contactor: redeK, semConsumo: bSem, sys: cfg.rede.sys },
+      rede: { name: cfg.rede.name, desc: cfg.rede.desc, on: bOn, kw: bKw, k: cfg.rede.k, contactor: redeK, semConsumo: bSem, junto: bJunto, sys: cfg.rede.sys },
       loggerOk: fresh,
       alarmCount: alarms.length,
       alarmText: alarmText.length > 140 ? alarmText.slice(0, 139) + "…" : alarmText,

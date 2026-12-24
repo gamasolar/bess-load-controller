@@ -44,6 +44,6 @@ jobs:
             exit 1
           fi
       - name: Testes do front E e das horas de bomba
-        run: pnpm vitest run client/src/pages/e server/pump-hours.test.ts
+        run: pnpm vitest run client/src/pages/e server/pump-hours.test.ts server/pocos-alarm.test.ts
       - name: Build
         run: pnpm build
