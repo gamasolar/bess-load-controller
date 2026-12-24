@@ -13,9 +13,9 @@ import { Trash2, Activity } from "lucide-react";
 import { toast } from "sonner";
 
 function StatRow({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "ok" | "warn" | "bad" }) {
-  const dot = tone === "ok" ? "bg-emerald-500" : tone === "warn" ? "bg-yellow-500" : tone === "bad" ? "bg-red-500" : "bg-zinc-500";
+  const dot = tone === "ok" ? "bg-ok" : tone === "warn" ? "bg-warn" : tone === "bad" ? "bg-destructive" : "bg-muted";
   return (
-    <div className="flex items-center justify-between py-2 border-b border-white/5 last:border-0">
+    <div className="flex items-center justify-between py-2 border-b border-border last:border-0">
       <div className="flex items-center gap-2">
         <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
         <span className="text-xs text-muted-foreground">{label}</span>
@@ -87,7 +87,7 @@ export function SystemTab() {
   return (
     <div className="space-y-4">
       <div className="grid md:grid-cols-2 gap-3">
-        <Card className="border-white/5">
+        <Card className="border-border">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-3">
               <Activity className="w-4 h-4 text-primary" />
@@ -121,7 +121,7 @@ export function SystemTab() {
           </CardContent>
         </Card>
 
-        <Card className="border-white/5">
+        <Card className="border-border">
           <CardContent className="p-4">
             <h2 className="text-sm font-semibold mb-3">Atividade</h2>
             {data && (
@@ -138,7 +138,7 @@ export function SystemTab() {
         </Card>
       </div>
 
-      <Card className="border-white/5">
+      <Card className="border-border">
         <CardContent className="p-4 space-y-3">
           <div>
             <h2 className="text-sm font-semibold">Manutenção</h2>

@@ -62,7 +62,7 @@ export function GoogleMapPicker({
 
   if (!API_KEY) {
     return (
-      <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-200/80">
+      <div className="rounded-md border border-warn/30 bg-warn/5 p-3 text-xs text-warn/80">
         Google Maps API key não configurada. Configure <code className="font-mono">VITE_GOOGLE_MAPS_API_KEY</code> no .env e refaça o build.
       </div>
     );
@@ -84,7 +84,7 @@ export function GoogleMapPicker({
           </Button>
         </div>
 
-        <div className="rounded-md overflow-hidden border border-white/10" style={{ height: 320 }}>
+        <div className="rounded-md overflow-hidden border border-border" style={{ height: 320 }}>
           <Map
             defaultCenter={{ lat: initialLat, lng: initialLng }}
             defaultZoom={initialZoom}

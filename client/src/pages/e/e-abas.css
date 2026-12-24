@@ -9,9 +9,13 @@
   --tone-ok:#5BD18B;--tone-idle:#A8A5A6;--tone-warn:#F4A433;color-scheme:dark}
 .cx *{box-sizing:border-box}
 .cx .d{font-family:Jost,Inter,system-ui,sans-serif}
+/* Reset dos botões e links do front E na camada "base" do Tailwind (index.css): as classes dos componentes
+   de formulário (components/ui, Configurações, entrada) continuam valendo dentro de .cx. */
+@layer base{
 .cx button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
 .cx button:disabled{opacity:.5;cursor:default}
 .cx a{color:inherit;text-decoration:none}
+}
 .cx :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .cx svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
@@ -197,3 +201,19 @@
   .cx-win{flex-direction:column!important;align-items:flex-start!important}
   .cx-log li>span{grid-column:2;text-align:left}
 }
+
+/* Configurações: as abas usam os componentes do sistema (Tailwind + cores do tema em index.css) dentro do cartão. */
+.cx-config{gap:16px}
+.cx-config [data-slot="card"]{border-radius:16px;box-shadow:none}
+
+/* Configurações: as abas usam os componentes do sistema (Tailwind + cores do tema em index.css) dentro do cartão. */
+.cx-config{gap:16px}
+.cx-config [data-slot="card"]{border-radius:16px;box-shadow:none}
+
+/* Entrada (login, convite) */
+.cx-entrada{display:flex;align-items:center;justify-content:center;padding:24px 12px}
+.cx-entrada>main{width:100%;max-width:440px;display:grid;gap:12px}
+.cx-entrada-marca{background:#373435;border-radius:14px;padding:14px 20px;display:flex;justify-content:center}
+.cx-entrada-marca img{height:40px;width:auto;display:block}
+.cx-entrada [data-slot="button"]{height:48px;border-radius:24px;font-size:16px;font-weight:700}
+.cx-entrada [data-slot="input"]{height:46px;border-radius:12px;font-size:16px}

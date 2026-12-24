@@ -1,0 +1,151 @@
+/* Câmeras no front E (/planta/<planta>/cameras). Mesmas variáveis de e-abas.css (escopo .cx, tema .dk).
+   O palco do vídeo é sempre escuro, nos dois temas: a imagem é a mesma de dia e de noite. */
+
+/* Camada de janela (diálogo): leva o tema, sem cobrir a tela como o .cx da página. */
+.cx.cx-layer{min-height:0;background:none}
+
+/* Disposição: vídeo grande à esquerda, comandos à direita; ajustes embaixo */
+.cam-top{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}
+.cam-side{display:grid;gap:16px}
+.cam-more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.cam-more>.cx-stack{min-width:0}
+
+/* Seletor de câmera (planta com mais de uma) */
+.cam-pick{display:flex;gap:6px;flex-wrap:wrap}
+
+/* Palco do vídeo */
+.cam-stage{position:relative;isolation:isolate;overflow:hidden;border-radius:20px;background:#121112;aspect-ratio:16/9;max-height:calc(100dvh - 190px);min-height:280px;width:100%;color:#F2F1F1}
+.cam-stage .video-slot,.cam-stage .video-slot>*{position:absolute;inset:0;width:100%;height:100%}
+.cam-stage video,.cam-stage video-stream-bess{width:100%;height:100%;object-fit:contain;display:block;background:#121112}
+.cam-stage:fullscreen,.cam-stage[data-full="true"]{position:fixed;inset:0;z-index:80;aspect-ratio:auto;max-height:none;min-height:0;height:100dvh;border-radius:0}
+/* Faixas de leitura sobre a imagem: só em cima e embaixo, para não tapar o meio */
+.cam-hud{position:absolute;left:0;right:0;display:flex;align-items:center;gap:8px;padding:12px;pointer-events:none;z-index:2}
+.cam-hud>*{pointer-events:auto}
+.cam-hud.top{top:0;background:linear-gradient(rgba(18,17,18,.72),rgba(18,17,18,0))}
+.cam-hud.bot{bottom:0;background:linear-gradient(rgba(18,17,18,0),rgba(18,17,18,.78));min-height:56px}
+.cam-tag{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:17px;background:rgba(18,17,18,.7);font-size:13px;font-weight:600;white-space:nowrap}
+.cam-tag i{width:8px;height:8px;border-radius:50%;background:#F4A433;flex:none}
+.cam-tag[data-tone="live"] i{background:#5BD18B;animation:cam-pulse 2.4s ease-out infinite}
+.cam-tag[data-tone="off"] i{background:#FF8A70}
+.cam-tag small{font-weight:500;color:#CFCCCD;font-size:12px}
+@keyframes cam-pulse{0%{box-shadow:0 0 0 0 rgba(91,209,139,.6)}70%,100%{box-shadow:0 0 0 10px rgba(91,209,139,0)}}
+.cam-icon{width:44px;height:44px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;background:rgba(18,17,18,.7)!important;color:#F2F1F1!important;flex:none}
+.cam-icon:hover{background:rgba(78,75,76,.9)!important}
+.cam-hud .cam-icon:first-of-type{margin-left:auto}
+.cam-say{font-size:14px;line-height:1.35;display:flex;align-items:center;gap:8px;min-width:0}
+.cam-say[data-tone="crit"]{color:#FF8A70}
+.cam-say button{height:36px;padding:0 14px;border-radius:18px;background:#F4A433!important;color:#252324!important;font-weight:700;font-size:13px;flex:none}
+.cam-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:24px;z-index:1}
+.cam-center b{font-size:18px;font-weight:600}
+.cam-center span{font-size:14px;color:#CFCCCD;max-width:420px;line-height:1.45}
+.cam-center .cx-btn{height:44px;margin-top:4px}
+.cam-spin{animation:cam-spin 1s linear infinite}
+@keyframes cam-spin{to{transform:rotate(360deg)}}
+
+/* Comandos sobre a imagem: só em tela cheia */
+.cam-full{position:absolute;bottom:64px;right:16px;left:16px;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;z-index:3;pointer-events:none}
+.cam-full>*{pointer-events:auto}
+.cam-full .cam-pairs{display:flex;gap:8px}
+.cam-full .cam-pair{background:rgba(18,17,18,.7);border-radius:16px;padding:6px}
+.cam-full .joystick{background:rgba(18,17,18,.45)}
+
+/* Movimento */
+.cam-move{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center}
+.cam-pairs{display:grid;gap:8px}
+.cam-pair{display:flex;align-items:center;gap:6px}
+.cam-pair>span{font-size:12px;font-weight:600;color:var(--mut);width:38px}
+.cam-full .cam-pair>span{color:#CFCCCD}
+.cam-hold{width:46px;height:46px;border-radius:14px;background:var(--well)!important;border:1px solid var(--line)!important;display:inline-flex;align-items:center;justify-content:center;font-size:22px;font-weight:600;touch-action:none;user-select:none;-webkit-user-select:none}
+.cam-hold[aria-pressed="true"]{background:var(--brand)!important;color:var(--onbrand)!important;border-color:var(--brandedge)!important}
+.cam-full .cam-hold{background:rgba(255,255,255,.1)!important;border-color:rgba(255,255,255,.25)!important;color:#F2F1F1}
+.cam-hold svg{width:20px;height:20px}
+.cam-move-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cam-move-foot .cx-seg{flex:1;min-width:0}
+.cam-move-foot .cx-seg>button{flex:1;min-width:0;height:40px;padding:0 6px;font-size:14px;border-radius:11px}
+.cam-home{height:44px;padding:0 10px;flex:none;font-size:13px!important;border-radius:12px;background:var(--well)!important;border:1px solid var(--line)!important;display:inline-flex;align-items:center;gap:6px;font-weight:600}
+
+/* Joystick (PtzDial). O polegar tem 52 px: o raio útil é metade da largura menos 28 px. */
+.cx .joystick{width:150px;height:150px;display:block;border-radius:50%;position:relative;background:var(--well);color:var(--ink);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.cx .joystick:disabled{cursor:not-allowed}
+.cx .joystick-ring{position:absolute;inset:0;border:1px solid var(--line);border-radius:50%}
+.cx .joystick-axis{position:absolute;pointer-events:none;background:var(--line)}
+.cx .axis-x{left:14px;right:14px;top:50%;height:1px}
+.cx .axis-y{top:14px;bottom:14px;left:50%;width:1px}
+.cx .joystick-origin{position:absolute;width:7px;height:7px;left:calc(50% - 3.5px);top:calc(50% - 3.5px);border-radius:50%;background:var(--mut)}
+.cx .joystick-thumb{position:absolute;width:52px;height:52px;left:calc(50% - 26px);top:calc(50% - 26px);border-radius:50%;background:var(--card);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.cx .joystick.is-moving .joystick-ring{border-color:var(--brandedge)}
+.cx .joystick.is-moving .joystick-thumb{background:var(--brand);color:var(--onbrand);border-color:var(--brandedge)}
+.cx .joystick.is-moving .joystick-origin{background:var(--brandedge)}
+.cam-full .joystick-ring,.cam-full .joystick-axis{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.4)}
+.cam-full .joystick-ring{background:none}
+.cam-full .joystick-thumb{background:rgba(18,17,18,.8);color:#F2F1F1;border-color:rgba(255,255,255,.5)}
+
+/* Posições gravadas */
+.cam-presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cam-preset{position:relative;display:flex;flex-direction:column;gap:6px;text-align:left;min-width:0}
+.cam-preset>button:first-child{display:flex;flex-direction:column;gap:6px;text-align:left;width:100%}
+.cam-preset img,.cam-preset .cam-blank{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:var(--well);display:block}
+.cam-preset span{font-size:13px;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cam-preset>button:first-child:hover img{outline:2px solid var(--brandedge);outline-offset:1px}
+.cam-preset-acts{display:flex;gap:4px}
+.cam-preset-acts button{flex:1;height:34px;border-radius:9px;background:var(--well)!important;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+
+/* Recursos: botões com ícone e rótulo */
+.cam-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cam-tool{min-height:72px;padding:10px 8px;border-radius:14px;background:var(--well)!important;border:1px solid transparent!important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;text-align:center;line-height:1.2}
+.cam-tool svg{width:22px;height:22px}
+.cam-tool[aria-pressed="true"]{background:var(--brand)!important;color:var(--onbrand)!important;border-color:var(--brandedge)!important}
+.cam-tool small{font-size:11px;font-weight:500;color:var(--mut)}
+.cam-tool[aria-pressed="true"] small{color:inherit}
+
+/* Ajustes */
+.cam-field{display:grid;gap:8px}
+.cam-field>b{font-size:14px;font-weight:600}
+.cam-field .cx-seg>button{flex:1;height:42px;padding:0 10px;font-size:14px}
+.cam-range{display:grid;gap:4px}
+.cam-range>span{display:flex;justify-content:space-between;font-size:13px}
+.cam-range output{font-weight:600}
+.cam-range input{width:100%;accent-color:var(--brandedge);height:28px}
+.cam-check{display:flex;align-items:flex-start;gap:12px;justify-content:space-between;font-size:14px;line-height:1.35;cursor:pointer;padding:4px 0}
+.cam-check small{display:block;font-size:12px;color:var(--mut)}
+.cam-check input{width:22px;height:22px;accent-color:var(--brandedge);flex:none;margin-top:2px}
+.cam-card-acts{display:flex;gap:8px;flex-wrap:wrap}
+.cam-card-acts .cx-btn{height:44px;font-size:14px;padding:0 16px;display:inline-flex;align-items:center;gap:8px}
+.cam-keys{margin:0;display:grid;gap:6px;font-size:13px;color:var(--mut)}
+.cam-keys kbd{font:600 12px Inter,system-ui,sans-serif;color:var(--ink);background:var(--well);border:1px solid var(--line);border-radius:6px;padding:2px 6px;margin-right:6px}
+
+/* Lista (planta com mais de uma câmera) */
+.cam-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+.cam-tile{border-radius:20px;background:var(--card);border:1px solid var(--line);overflow:hidden;display:flex;flex-direction:column}
+.cam-tile img{width:100%;aspect-ratio:16/9;object-fit:cover;background:#121112;display:block}
+.cam-tile div{padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.cam-tile b{font-size:16px}
+.cam-tile small{font-size:13px;color:var(--mut)}
+.cam-tile:hover{border-color:var(--brandedge)}
+
+/* Diálogo (gravar, renomear, apagar posição) */
+.cam-dlg-bg{position:fixed;inset:0;background:rgba(18,17,18,.6);z-index:90}
+.cam-dlg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:91;width:min(440px,calc(100vw - 24px));border-radius:20px;background:var(--card);color:var(--ink);border:1px solid var(--line);padding:20px;display:grid;gap:14px;font-family:Inter,system-ui,sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.cam-dlg h2{margin:0;font-size:19px;font-weight:600}
+.cam-dlg p{margin:0;font-size:14px;line-height:1.45;color:var(--mut)}
+.cam-dlg label{font-size:13px;font-weight:600}
+.cam-dlg input{width:100%;height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--well);color:var(--ink);font:500 16px Inter,system-ui,sans-serif}
+.cam-dlg .cx-acts .cx-btn{height:48px}
+.cam-dlg .cx-btn[data-k="crit"]{background:var(--crit);color:#fff!important;border-color:var(--crit)!important}
+
+@media (max-width:1279px){
+  .cam-top{grid-template-columns:minmax(0,1fr) 340px}
+}
+/* Tela estreita: uma coluna, vídeo primeiro */
+@media (max-width:1099px){
+  .cam-top,.cam-more{grid-template-columns:minmax(0,1fr)}
+  .cam-stage{border-radius:16px;min-height:0;max-height:none}
+  .cam-move{grid-template-columns:minmax(0,1fr);justify-items:center}
+  .cam-pairs{grid-template-columns:repeat(2,auto);justify-content:center;gap:8px 16px}
+  .cam-presets{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .cam-tag small{display:none}
+}
+@media (max-width:420px){
+  .cam-presets,.cam-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (prefers-reduced-motion:reduce){.cam-tag[data-tone="live"] i,.cam-spin{animation:none}}

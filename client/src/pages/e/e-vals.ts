@@ -89,7 +89,7 @@ export interface PlantData {
 
 export interface PlantChip { slug: string; name: string; warn: boolean }
 export type Vista = "foto" | "esquema";
-export type Secao = "agora" | "historico" | "medicoes" | "equipamentos" | "cameras" | "regras";
+export type Secao = "agora" | "historico" | "medicoes" | "equipamentos" | "cameras" | "regras" | "config";
 
 export interface Nav {
   escuro: boolean;
@@ -135,7 +135,7 @@ export function buildBarra(slug: string, secao: Secao, nav: Nav): Vals {
   const base = `/planta/${slug}`;
   const home = link(nav, base);
   // Trocar de planta mantém a seção aberta.
-  const sub = secao === "agora" || secao === "cameras" ? "" : `/${secao}`;
+  const sub = secao === "agora" || secao === "config" ? "" : `/${secao}`;
   const plantas = nav.plants.map((p) => {
     const l = link(nav, `/planta/${p.slug}${sub}`);
     const on = p.slug === slug;
@@ -143,7 +143,7 @@ export function buildBarra(slug: string, secao: Secao, nav: Nav): Vals {
   });
   const itens: Array<[Secao, string, string]> = [
     ["agora", "Agora", base], ["historico", "Histórico", `${base}/historico`], ["medicoes", "Medições", `${base}/medicoes`],
-    ["equipamentos", "Equipamentos", `${base}/equipamentos`], ["cameras", "Câmeras", "/cameras"], ["regras", "Regras", `${base}/regras`],
+    ["equipamentos", "Equipamentos", `${base}/equipamentos`], ["cameras", "Câmeras", `${base}/cameras`], ["regras", "Regras", `${base}/regras`],
   ];
   const menu = itens.map(([id, nome, href]) => {
     const l = link(nav, href);
@@ -392,7 +392,7 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
   const kaNome = A.sys ? "K1" : "Chave";
   // O consumo medido é o total da planta: sem número próprio da carga, a tela diz só o estado.
   const kw = (v: number | null, on: boolean | null, many: boolean) => (v != null ? `${f(v)} kW` : on === true ? (many ? "ligadas" : "ligada") : on === false ? (many ? "desligadas" : "desligada") : "sem medição");
-  const abas: Array<[string, string, boolean]> = [["Agora", base, true], ["Histórico", `${base}/historico`, false], ["Câmeras", "/cameras", false], ["Regras", `${base}/regras`, false]];
+  const abas: Array<[string, string, boolean]> = [["Agora", base, true], ["Histórico", `${base}/historico`, false], ["Câmeras", `${base}/cameras`, false], ["Regras", `${base}/regras`, false]];
 
   return {
     ...buildBarra(d.slug, "agora", nav),

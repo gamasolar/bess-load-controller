@@ -747,13 +747,13 @@ function Historico({ slug, devices }: { slug: string; devices: Device[] }) {
 
 /* ───────────────────────────── Página ───────────────────────────── */
 
-function Conta() {
+function Conta({ slug }: { slug: string }) {
   const { user, isAdmin, logout } = useAuth();
   if (!user) return null;
   return (
     <p className="cx-conta">
       <span>Conectado como {user.name || user.email}</span>
-      {isAdmin && <Link href="/configuracoes">Configurações do sistema</Link>}
+      {isAdmin && <Link href={`/configuracoes?planta=${slug}`}>Configurações do sistema</Link>}
       <button type="button" onClick={() => { void logout(); }}>Sair</button>
     </p>
   );
@@ -786,7 +786,7 @@ export default function EAbas({ slug, aba }: { slug: string; aba: Aba }) {
           <p className="d"><i data-old={!fresh} aria-hidden="true" />{name || "Planta"} · {live}</p>
           <h1 className="d">{TITULO[aba]}</h1>
         </header>
-        {aba === "regras" && <><Controle key={slug} slug={slug} /><Conta /></>}
+        {aba === "regras" && <><Controle key={slug} slug={slug} /><Conta slug={slug} /></>}
         {aba === "historico" && <Historico slug={slug} devices={devices} />}
         {aba === "medicoes" && <Medicoes slug={slug} devices={devices} loading={tele.isLoading} />}
         {aba === "equipamentos" && <><Equipamentos slug={slug} slugs={nav.plants.length ? nav.plants.map((p) => p.slug) : [slug]} /><Manuais /></>}

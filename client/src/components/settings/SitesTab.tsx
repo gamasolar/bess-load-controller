@@ -58,18 +58,18 @@ export function SitesTab() {
 
       <div className="space-y-2">
         {sites.map((s) => (
-          <Card key={s.id} className={s.isActive ? "border-white/10" : "border-zinc-800/60 bg-zinc-900/30"}>
+          <Card key={s.id} className={s.isActive ? "border-border" : "border-border bg-muted/50"}>
             <CardContent className="p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Battery className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <Battery className="w-4 h-4 text-ok shrink-0" />
                     <span className="font-semibold truncate">{s.name}</span>
                     <Badge variant="outline" className="text-[10px] font-mono">{s.slug}</Badge>
                     {s.isActive ? (
-                      <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/30 text-[10px]">ATIVO</Badge>
+                      <Badge className="bg-ok/20 text-ok border-ok/30 text-[10px]">ATIVO</Badge>
                     ) : (
-                      <Badge variant="outline" className="text-zinc-500 text-[10px]">DESATIVADO</Badge>
+                      <Badge variant="outline" className="text-muted-foreground text-[10px]">DESATIVADO</Badge>
                     )}
                   </div>
                   {s.description && (
@@ -89,8 +89,8 @@ export function SitesTab() {
                   >
                     <Pencil className="w-3.5 h-3.5" /> Editar
                   </Button>
-                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-white/5 bg-black/20">
-                    <Power className={`w-3.5 h-3.5 ${s.isActive ? "text-emerald-400" : "text-zinc-500"}`} />
+                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-border bg-background">
+                    <Power className={`w-3.5 h-3.5 ${s.isActive ? "text-ok" : "text-muted-foreground"}`} />
                     <Switch
                       checked={s.isActive}
                       onCheckedChange={(checked) => setActive.mutate({ id: s.id, isActive: checked })}
@@ -145,7 +145,7 @@ function EditSiteDialog({ site, onClose }: { site: Site; onClose: () => void }) 
         <DialogHeader>
           <DialogTitle>Editar {site.name}</DialogTitle>
           <DialogDescription>
-            Slug <code className="text-xs bg-zinc-800 px-1 rounded">{site.slug}</code> não pode ser alterado.
+            Slug <code className="text-xs bg-muted px-1 rounded">{site.slug}</code> não pode ser alterado.
           </DialogDescription>
         </DialogHeader>
 
@@ -161,7 +161,7 @@ function EditSiteDialog({ site, onClose }: { site: Site; onClose: () => void }) 
             </div>
           </div>
 
-          <div className="border-t border-white/5 pt-3">
+          <div className="border-t border-border pt-3">
             <p className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">BESS</p>
             <div className="grid grid-cols-3 gap-3">
               <div>
@@ -179,7 +179,7 @@ function EditSiteDialog({ site, onClose }: { site: Site; onClose: () => void }) 
             </div>
           </div>
 
-          <div className="border-t border-white/5 pt-3">
+          <div className="border-t border-border pt-3">
             <p className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Bomba</p>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -197,7 +197,7 @@ function EditSiteDialog({ site, onClose }: { site: Site; onClose: () => void }) 
             </div>
           </div>
 
-          <div className="border-t border-white/5 pt-3">
+          <div className="border-t border-border pt-3">
             <p className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Integrações</p>
             <div className="grid grid-cols-1 gap-3">
               <div>
@@ -219,7 +219,7 @@ function EditSiteDialog({ site, onClose }: { site: Site; onClose: () => void }) 
             </div>
           </div>
 
-          <div className="border-t border-white/5 pt-3">
+          <div className="border-t border-border pt-3">
             <p className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5">
               <MapPin className="w-3 h-3" /> Localização da unidade
             </p>
@@ -230,13 +230,13 @@ function EditSiteDialog({ site, onClose }: { site: Site; onClose: () => void }) 
             />
           </div>
 
-          <div className="rounded-md border border-zinc-700 bg-zinc-800/40 p-2.5 text-[11px] text-muted-foreground">
+          <div className="rounded-md border border-border bg-muted p-2.5 text-[11px] text-muted-foreground">
             Imagem/vídeo de fundo e visual do motor agora ficam na aba <strong>Personalização</strong>.
           </div>
 
-          <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-2.5 flex gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <p className="text-[11px] text-amber-200/80">
+          <div className="rounded-md border border-warn/30 bg-warn/5 p-2.5 flex gap-2">
+            <AlertTriangle className="w-4 h-4 text-warn shrink-0 mt-0.5" />
+            <p className="text-[11px] text-warn/80">
               Mudanças em integrações (MQTT/FusionSolar) afetam o controle em produção.
               Validar conexões antes de salvar em sites ativos.
             </p>

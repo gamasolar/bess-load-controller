@@ -10,7 +10,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["icon-192.png", "icon-512.png", "icon-maskable-512.png", "logo.png", "logo-full.png"],
+      includeAssets: ["icon-192.png", "icon-512.png", "icon-maskable-512.png"],
       manifest: {
         name: "BESS Load Controller — Gama Solar",
         short_name: "BESS Gama",

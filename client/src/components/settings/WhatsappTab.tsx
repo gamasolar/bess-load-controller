@@ -46,16 +46,16 @@ export function WhatsappTab() {
     if (stateQ.data.state === "ok") {
       const body: any = stateQ.data.body;
       const inner = body?.instance?.state ?? body?.state ?? "ok";
-      const tone = inner === "open" ? "bg-emerald-500/15 text-emerald-300" : "bg-yellow-500/15 text-yellow-300";
+      const tone = inner === "open" ? "bg-ok/15 text-ok" : "bg-warn/15 text-warn";
       return <Badge className={tone}>{String(inner).toUpperCase()}</Badge>;
     }
     if (stateQ.data.state === "not_configured") return <Badge variant="outline">SEM INSTÂNCIA</Badge>;
-    return <Badge className="bg-red-500/15 text-red-300">ERRO</Badge>;
+    return <Badge className="bg-destructive/15 text-destructive">ERRO</Badge>;
   })();
 
   return (
     <div className="space-y-4">
-      <Card className="border-white/5">
+      <Card className="border-border">
         <CardContent className="p-4 space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -68,7 +68,7 @@ export function WhatsappTab() {
               <a
                 href={`${data.url.replace(/\/+$/, "")}/manager/`}
                 target="_blank" rel="noreferrer"
-                className="text-xs text-blue-400 hover:underline inline-flex items-center gap-1"
+                className="text-xs text-info hover:underline inline-flex items-center gap-1"
               >
                 Painel Evolution <ExternalLink className="w-3 h-3" />
               </a>
@@ -119,7 +119,7 @@ export function WhatsappTab() {
 
           <div className="flex items-center justify-between gap-3 pt-2">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Wifi className="w-3.5 h-3.5" /> Status: {stateLabel ?? <span className="text-zinc-500">—</span>}
+              <Wifi className="w-3.5 h-3.5" /> Status: {stateLabel ?? <span className="text-muted-foreground">—</span>}
             </div>
             <Button onClick={() => save.mutate(form)} disabled={save.isPending}>
               {save.isPending ? "Salvando…" : "Salvar"}
@@ -128,7 +128,7 @@ export function WhatsappTab() {
         </CardContent>
       </Card>
 
-      <Card className="border-white/5">
+      <Card className="border-border">
         <CardContent className="p-4 space-y-3">
           <h2 className="text-sm font-semibold">Enviar mensagem de teste</h2>
           <p className="text-xs text-muted-foreground">
