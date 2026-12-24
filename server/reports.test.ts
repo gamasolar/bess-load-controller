@@ -4,6 +4,11 @@ import type { TrpcContext } from "./_core/context";
 
 type AuthenticatedUser = NonNullable<TrpcContext["user"]>;
 
+// Rotas de relatório e da FusionSolar exigem admin desde 24/12/2026.
+function createAdminContext(): TrpcContext {
+  return { ...createPublicContext(), user: { id: 1, role: "admin", openId: "teste@exemplo", email: "teste@exemplo", name: "Teste" } as TrpcContext["user"] };
+}
+
 function createPublicContext(): TrpcContext {
   return {
     user: null,
@@ -45,7 +50,7 @@ function createAuthContext(): TrpcContext {
 
 describe("bess.reports (paginated)", () => {
   it("returns paginated response with items, totalCount, page, pageSize, totalPages", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.reports({ limit: 10, page: 1 });
@@ -62,7 +67,7 @@ describe("bess.reports (paginated)", () => {
   });
 
   it("accepts slug filter parameter", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.reports({ slug: "piscinao", limit: 10, page: 1 });
@@ -72,7 +77,7 @@ describe("bess.reports (paginated)", () => {
   });
 
   it("returns reports with expected shape when data exists", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     // Generate a report first
@@ -108,7 +113,7 @@ describe("bess.reports (paginated)", () => {
   });
 
   it("respects page parameter for pagination", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const page1 = await caller.bess.reports({ limit: 5, page: 1 });
@@ -123,7 +128,7 @@ describe("bess.reports (paginated)", () => {
   });
 
   it("totalPages is consistent with totalCount and pageSize", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.reports({ limit: 5, page: 1 });
@@ -134,7 +139,7 @@ describe("bess.reports (paginated)", () => {
 
 describe("bess.generateReport", () => {
   it("generates a daily report for a valid site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.generateReport({
@@ -149,7 +154,7 @@ describe("bess.generateReport", () => {
   });
 
   it("generates a weekly report for a valid site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.generateReport({
@@ -162,7 +167,7 @@ describe("bess.generateReport", () => {
   });
 
   it("returns failure for non-existent site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.generateReport({
@@ -175,7 +180,7 @@ describe("bess.generateReport", () => {
   });
 
   it("includes report metrics when generation succeeds", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.generateReport({
@@ -203,7 +208,7 @@ describe("bess.generateReport", () => {
 
 describe("bess.reportTrends", () => {
   it("returns an array of trend data points", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const trends = await caller.bess.reportTrends({ limit: 50 });
@@ -212,7 +217,7 @@ describe("bess.reportTrends", () => {
   });
 
   it("accepts slug filter parameter", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const trends = await caller.bess.reportTrends({ slug: "piscinao", limit: 50 });
@@ -224,7 +229,7 @@ describe("bess.reportTrends", () => {
   });
 
   it("accepts reportType filter parameter", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const trends = await caller.bess.reportTrends({ reportType: "daily", limit: 50 });
@@ -236,7 +241,7 @@ describe("bess.reportTrends", () => {
   });
 
   it("returns trend data with expected shape", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     await caller.bess.generateReport({ slug: "piscinao", reportType: "daily" });
@@ -264,7 +269,7 @@ describe("bess.reportTrends", () => {
   });
 
   it("returns temperature and alarm data in trend response", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     await caller.bess.generateReport({ slug: "piscinao", reportType: "daily" });
@@ -284,7 +289,7 @@ describe("bess.reportTrends", () => {
   });
 
   it("accepts sinceDays filter parameter", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const trends7 = await caller.bess.reportTrends({ sinceDays: 7, limit: 100 });
@@ -296,7 +301,7 @@ describe("bess.reportTrends", () => {
   });
 
   it("returns data ordered by periodEnd ascending (oldest first)", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const trends = await caller.bess.reportTrends({ limit: 50 });
@@ -313,7 +318,7 @@ describe("bess.reportTrends", () => {
 
 describe("bess.generateAllReports", () => {
   it("generates reports for all sites and returns summary", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.generateAllReports({
@@ -336,7 +341,7 @@ describe("bess.generateAllReports", () => {
 
 describe("bess.schedulerSettings", () => {
   it("returns scheduler settings with enabled, dailyHour, weeklyDay", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const settings = await caller.bess.schedulerSettings();
@@ -354,7 +359,7 @@ describe("bess.schedulerSettings", () => {
   });
 
   it("updates dailyHour setting", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const updated = await caller.bess.updateSchedulerSettings({ dailyHour: 8 });
@@ -363,7 +368,7 @@ describe("bess.schedulerSettings", () => {
   });
 
   it("updates weeklyDay setting", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const updated = await caller.bess.updateSchedulerSettings({ weeklyDay: 5 });
@@ -372,7 +377,7 @@ describe("bess.schedulerSettings", () => {
   });
 
   it("updates enabled setting", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const disabled = await caller.bess.updateSchedulerSettings({ enabled: false });
@@ -384,7 +389,7 @@ describe("bess.schedulerSettings", () => {
   });
 
   it("updates multiple settings at once", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const updated = await caller.bess.updateSchedulerSettings({

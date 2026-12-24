@@ -1017,80 +1017,6 @@ export const appRouter = router({
         return { success: true, message: `Modo de controle: ${input.mode}` };
       }),
 
-    // ── Simulate SOC tick for a site (demo/fallback) ──
-    simulateTick: publicProcedure
-      .input(z.object({ slug: z.string() }))
-      .mutation(async ({ input }) => {
-        await ensureSeeded();
-        const site = await getSiteBySlug(input.slug);
-        if (!site) return { soc: 0, healthStatus: "healthy", loadStatus: "off" };
-        const state = await getBessState(site.id);
-        const config = await getBessConfig(site.id);
-        const socLow = config?.socLowLimit ?? 15;
-        const socHigh = config?.socHighLimit ?? 20;
-        const lowRequired = config?.lowReadingsRequired ?? 2;
-        const highRequired = config?.highReadingsRequired ?? 3;
-        const currentSoc = state?.currentSoc ?? 50;
-
-        const delta = (Math.random() - 0.45) * 2;
-        const newSoc = Math.round(Math.max(5, Math.min(100, currentSoc + delta)) * 10) / 10;
-        const pvPower = Math.round(Math.max(0, 30 * Math.sin(Date.now() / 3600000 * Math.PI) + (Math.random() - 0.5) * 5) * 10) / 10;
-        const battPower = Math.round((-5 + Math.random() * 15) * 10) / 10;
-        const temp = Math.round((28 + Math.random() * 6) * 10) / 10;
-
-        await addReading(site.id, {
-          soc: newSoc, soh: state?.currentSoh ?? 99, batteryPower: battPower,
-          batteryTemperature: temp, pvPower, loadPower: Math.abs(battPower) + pvPower * 0.3,
-        });
-
-        let lowCounter = state?.lowCounter ?? 0;
-        let highCounter = state?.highCounter ?? 0;
-        let healthStatus: "healthy" | "attention" | "degraded" | "critical" = "healthy";
-        let lastDecision = "";
-        let loadStatus = state?.loadStatus ?? "on";
-
-        if (newSoc <= socLow) {
-          lowCounter++;
-          highCounter = 0;
-          if (lowCounter >= lowRequired && loadStatus === "on") {
-            loadStatus = "off"; lowCounter = 0; healthStatus = "critical";
-            lastDecision = `SOC em ${newSoc}% — CARGA DESLIGADA automaticamente (${lowRequired} leituras <= ${socLow}%).`;
-            await addEvent(site.id, "LOAD_OFF", lastDecision);
-            // Notify owner of critical auto-shutdown
-            notifyCriticalAlarm(site.name, `CARGA DESLIGADA automaticamente.\n\nSOC: ${newSoc}%\nLimite: ${socLow}%\nLeituras consecutivas: ${lowRequired}\n\nA carga será religada quando o SOC atingir ${socHigh}%.`);
-          } else {
-            healthStatus = lowCounter >= lowRequired ? "critical" : "attention";
-            lastDecision = `SOC em ${newSoc}% — abaixo do limite (${socLow}%). Contador LOW: ${lowCounter}/${lowRequired}.`;
-          }
-        } else if (newSoc >= socHigh) {
-          highCounter++;
-          lowCounter = 0;
-          if (highCounter >= highRequired && loadStatus === "off") {
-            loadStatus = "on"; highCounter = 0; healthStatus = "healthy";
-            lastDecision = `SOC em ${newSoc}% — CARGA RELIGADA automaticamente (${highRequired} leituras >= ${socHigh}%).`;
-            await addEvent(site.id, "LOAD_ON", lastDecision);
-          } else if (highCounter >= highRequired && loadStatus === "on") {
-            highCounter = highRequired; healthStatus = "healthy";
-            lastDecision = `SOC em ${newSoc}% — acima do limite (${socHigh}%). Carga já ligada. Estabilizado.`;
-          } else {
-            healthStatus = "healthy";
-            lastDecision = `SOC em ${newSoc}% — acima do limite (${socHigh}%). Contador HIGH: ${highCounter}/${highRequired}.`;
-          }
-        } else {
-          healthStatus = lowCounter > 0 ? "degraded" : "attention";
-          lastDecision = `SOC em ${newSoc}% — zona morta (${socLow + 1}-${socHigh - 1}%). Estado mantido.`;
-        }
-
-        await upsertBessState(site.id, {
-          currentSoc: newSoc, currentBatteryPower: battPower, currentTemperature: temp,
-          currentPvPower: pvPower, currentLoadPower: Math.abs(battPower) + pvPower * 0.3,
-          loadStatus, lowCounter, highCounter, healthStatus, lastDecision,
-          lastManeuverAt: (loadStatus !== (state?.loadStatus ?? "on")) ? new Date() : undefined,
-        });
-
-        return { soc: newSoc, healthStatus, loadStatus };
-      }),
-
     // ═══════════════════════════════════════════════════════
     // Energy Trend (daily chart like FusionSolar)
     // ═══════════════════════════════════════════════════════
@@ -1245,7 +1171,7 @@ export const appRouter = router({
     // ═══════════════════════════════════════════════════════
 
     // ── Check FusionSolar integration status ──
-    fusionsolarStatus: publicProcedure.query(async () => {
+    fusionsolarStatus: adminProcedure.query(async () => {
       const configured = isFusionSolarConfigured();
       if (!configured) {
         return {
@@ -1272,7 +1198,7 @@ export const appRouter = router({
     }),
 
     // ── Discover stations and devices from FusionSolar ──
-    fusionsolarDiscover: publicProcedure.mutation(async () => {
+    fusionsolarDiscover: adminProcedure.mutation(async () => {
       if (!isFusionSolarConfigured()) {
         return { success: false, message: "FusionSolar não configurada.", stations: [], devices: [] };
       }
@@ -1291,14 +1217,14 @@ export const appRouter = router({
     }),
 
     // ── Fetch real-time data from FusionSolar for a site ──
-    fusionsolarFetch: publicProcedure
+    fusionsolarFetch: adminProcedure
       .input(z.object({ slug: z.string() }))
       .mutation(async ({ input }) => {
         return fetchFusionSolarData(input.slug);
       }),
 
     // ── Fetch alarms from FusionSolar for a site ──
-    fusionsolarAlarms: publicProcedure
+    fusionsolarAlarms: adminProcedure
       .input(z.object({ slug: z.string() }))
       .query(async ({ input }) => {
         await ensureSeeded();
@@ -1331,7 +1257,7 @@ export const appRouter = router({
       }),
 
     // ── Configure FusionSolar device IDs for a site ──
-    configureSite: publicProcedure
+    configureSite: adminProcedure
       .input(z.object({
         slug: z.string(),
         fusionsolarDeviceIds: z.string().optional(),
@@ -1360,7 +1286,7 @@ export const appRouter = router({
       }),
 
     // ── Manual SOC update ──
-    updateSoc: publicProcedure
+    updateSoc: adminProcedure
       .input(z.object({
         slug: z.string(),
         soc: z.number().min(0).max(100),
@@ -1383,7 +1309,7 @@ export const appRouter = router({
       }),
 
     // ── Integration status summary ──
-    integrationStatus: publicProcedure.query(async () => {
+    integrationStatus: adminProcedure.query(async () => {
       await ensureSeeded();
       const fsConfigured = isFusionSolarConfigured();
       let fsConnected = false;
@@ -1489,7 +1415,7 @@ export const appRouter = router({
       }),
 
     // ── Reports: generate on-demand report ──
-    generateReport: publicProcedure
+    generateReport: adminProcedure
       .input(z.object({
         slug: z.string(),
         reportType: z.enum(["daily", "weekly"]),
@@ -1525,7 +1451,7 @@ export const appRouter = router({
       }),
 
     // ── Reports: generate all + notify ──
-    generateAllReports: publicProcedure
+    generateAllReports: adminProcedure
       .input(z.object({ reportType: z.enum(["daily", "weekly"]) }))
       .mutation(async ({ input }) => {
         await ensureSeeded();
@@ -1542,12 +1468,12 @@ export const appRouter = router({
       }),
 
     // ── Scheduler Settings ──
-    schedulerSettings: publicProcedure
+    schedulerSettings: adminProcedure
       .query(async () => {
         return getSchedulerSettings();
       }),
 
-    updateSchedulerSettings: publicProcedure
+    updateSchedulerSettings: adminProcedure
       .input(z.object({
         enabled: z.boolean().optional(),
         dailyHour: z.number().min(0).max(23).optional(),

@@ -15,12 +15,16 @@ function createPublicContext(): TrpcContext {
   };
 }
 
+function createAdminContext(): TrpcContext {
+  return { ...createPublicContext(), user: { id: 1, role: "admin", openId: "teste@exemplo", email: "teste@exemplo", name: "Teste" } as TrpcContext["user"] };
+}
+
 const SLUG_BARRAGEM = "barragem";
 const SLUG_PISCINAO = "piscinao";
 
 describe("bess.updateSoc", () => {
   it("updates SOC manually for a valid site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.updateSoc({
@@ -42,7 +46,7 @@ describe("bess.updateSoc", () => {
   });
 
   it("updates SOC for Piscinão site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.updateSoc({
@@ -55,7 +59,7 @@ describe("bess.updateSoc", () => {
   });
 
   it("returns error for non-existent site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.updateSoc({
@@ -68,7 +72,7 @@ describe("bess.updateSoc", () => {
   });
 
   it("rejects SOC below 0", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     await expect(
@@ -77,7 +81,7 @@ describe("bess.updateSoc", () => {
   });
 
   it("rejects SOC above 100", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     await expect(
@@ -86,7 +90,7 @@ describe("bess.updateSoc", () => {
   });
 
   it("accepts boundary SOC values (0 and 100)", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result0 = await caller.bess.updateSoc({ slug: SLUG_BARRAGEM, soc: 0 });
@@ -97,7 +101,7 @@ describe("bess.updateSoc", () => {
   });
 
   it("generates SOC_MANUAL event", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     // Set SOC manually
@@ -113,7 +117,7 @@ describe("bess.updateSoc", () => {
 
 describe("bess.configureSite — inverterIds", () => {
   it("saves fusionsolarInverterIds for a site", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.configureSite({
@@ -131,7 +135,7 @@ describe("bess.configureSite — inverterIds", () => {
   });
 
   it("saves both battery and inverter IDs together", async () => {
-    const ctx = createPublicContext();
+    const ctx = createAdminContext();
     const caller = appRouter.createCaller(ctx);
 
     const result = await caller.bess.configureSite({
