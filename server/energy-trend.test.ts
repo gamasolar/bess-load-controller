@@ -23,11 +23,7 @@ describe("bess.energyTrend", () => {
     const ctx = createPublicContext();
     const caller = appRouter.createCaller(ctx);
 
-    // First generate some readings via simulateTick
-    await caller.bess.simulateTick({ slug: SLUG_BARRAGEM });
-    await caller.bess.simulateTick({ slug: SLUG_BARRAGEM });
-    await caller.bess.simulateTick({ slug: SLUG_BARRAGEM });
-
+    // Usa as leituras que já estão no banco (o simulateTick, que inventava leituras, saiu em 24/12/2026).
     const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
     const result = await caller.bess.energyTrend({ slug: SLUG_BARRAGEM, date: today });
 
@@ -92,11 +88,6 @@ describe("bess.energyTrend", () => {
     const ctx = createPublicContext();
     const caller = appRouter.createCaller(ctx);
 
-    // Generate more readings to have meaningful yield
-    for (let i = 0; i < 5; i++) {
-      await caller.bess.simulateTick({ slug: SLUG_PISCINAO });
-    }
-
     const today = new Date().toISOString().slice(0, 10);
     const result = await caller.bess.energyTrend({ slug: SLUG_PISCINAO, date: today });
 
@@ -104,43 +95,5 @@ describe("bess.energyTrend", () => {
     // yieldKwh should be a reasonable number (not NaN, not Infinity)
     expect(Number.isFinite(result.yieldKwh)).toBe(true);
     expect(result.yieldKwh).toBeGreaterThanOrEqual(0);
-  });
-});
-
-describe("simulateTick", () => {
-  it("simulateTick for barragem returns valid readings", async () => {
-    const ctx = createPublicContext();
-    const caller = appRouter.createCaller(ctx);
-
-    // SOC é aleatório: não dá para garantir troca de estado, só que o caminho não quebra.
-    // Desde 24/12/2026 o simulateTick não manda comando nenhum (a automação antiga saiu).
-    const results = [];
-    for (let i = 0; i < 10; i++) {
-      const result = await caller.bess.simulateTick({ slug: SLUG_BARRAGEM });
-      results.push(result);
-    }
-
-    // All results should be valid
-    for (const r of results) {
-      expect(typeof r.soc).toBe("number");
-      expect(["on", "off"]).toContain(r.loadStatus);
-      expect(["healthy", "attention", "degraded", "critical"]).toContain(r.healthStatus);
-    }
-  });
-
-  it("simulateTick for manual site (piscinao) does not crash on auto-switch", async () => {
-    const ctx = createPublicContext();
-    const caller = appRouter.createCaller(ctx);
-
-    const results = [];
-    for (let i = 0; i < 5; i++) {
-      const result = await caller.bess.simulateTick({ slug: SLUG_PISCINAO });
-      results.push(result);
-    }
-
-    for (const r of results) {
-      expect(typeof r.soc).toBe("number");
-      expect(["on", "off"]).toContain(r.loadStatus);
-    }
   });
 });

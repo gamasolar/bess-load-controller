@@ -102,8 +102,11 @@ async function startServer() {
     console.log(`Port ${preferredPort} is busy, using port ${port} instead`);
   }
 
-  server.listen(port, () => {
-    console.log(`Server running on http://localhost:${port}/`);
+  // Só no endereço local: quem chega de fora passa pelo nginx (127.0.0.1:80 → 3010) e pelo
+  // Cloudflare Access. LISTEN_HOST permite outro endereço se um dia for preciso.
+  const host = process.env.LISTEN_HOST?.trim() || "127.0.0.1";
+  server.listen(port, host, () => {
+    console.log(`Server running on http://${host}:${port}/`);
     // Leitura da FusionSolar + control-engine (v2). O laço v1 (startAutoFetch), que só
     // comandava a automação antiga por MQTT, saiu em 24/12/2026 junto com ela; por isso
     // USE_MVP_V2_CONTROL não escolhe mais nada.
