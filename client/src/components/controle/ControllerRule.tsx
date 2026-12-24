@@ -76,10 +76,17 @@ export function ControllerRuleCard({ slug, q, soc, kind }: { slug: string; q: Ru
           <span data-k="on" data-label={`${main.nome} ligam ${pct(main.on)}`} style={{ left: `${main.on}%` }} />
         </div>
       )}
+      {/* No celular os rótulos presos às marcas não cabem (o da esquerda saía da tela): viram legenda. */}
+      {main && kind === "cx" && (
+        <p className="cx-bar-leg" aria-hidden="true">
+          <span data-k="off">{main.nome} param {pct(main.off)}</span>
+          <span data-k="on">{main.nome} ligam {pct(main.on)}</span>
+        </p>
+      )}
       {r && (
         <dl style={{ margin: 0, display: "grid", gap: 8 }}>
           {rows.map(([k, v]) => (
-            <div key={k} style={{ display: "grid", gridTemplateColumns: "minmax(0, 12em) minmax(0, 1fr)", gap: 12, fontSize: 14, lineHeight: 1.4 }}>
+            <div key={k} className="cx-kv" style={{ display: "grid", gridTemplateColumns: "minmax(0, 12em) minmax(0, 1fr)", gap: 12, fontSize: 14, lineHeight: 1.4 }}>
               <dt style={{ fontWeight: 600 }}>{k}</dt>
               <dd style={{ margin: 0 }}>{v}</dd>
             </div>

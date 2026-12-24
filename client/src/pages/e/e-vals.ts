@@ -135,8 +135,18 @@ function link(nav: Nav, href: string): { href: string; go: (ev: Event) => void }
   return { href, go: (ev: Event) => { ev.preventDefault(); nav.go(href); } };
 }
 
-/** Barra de cima: logo, plantas, seções e tema. Usada também pelas telas de Histórico, Medições, Equipamentos e Regras. */
-export function buildBarra(slug: string, secao: Secao, nav: Nav): Vals {
+/** Seções do menu, na ordem em que aparecem (barra de cima no monitor, menu de baixo no celular). */
+export type SecaoMenu = Exclude<Secao, "config">;
+
+/** Leitura que aparece no topo de celular da tela Agora: hora da leitura e cor do selo. */
+export interface TopoVivo { hora: string; cor: string }
+
+/**
+ * Barra de cima: logo, plantas, seções e tema. Usada em todas as telas da planta e em Configurações.
+ * No celular as seções saem da barra e vão para o menu de baixo (Rodape em e-tela.tsx), que usa a mesma
+ * lista `menu`; `vivo` só existe na tela Agora.
+ */
+export function buildBarra(slug: string, secao: Secao, nav: Nav, vivo?: TopoVivo): Vals {
   const base = `/planta/${slug}`;
   const home = link(nav, base);
   // Trocar de planta mantém a seção aberta.
@@ -146,17 +156,19 @@ export function buildBarra(slug: string, secao: Secao, nav: Nav): Vals {
     const on = p.slug === slug;
     return { nome: p.name, href: l.href, go: l.go, cur: on ? "page" : "false", on: on ? "on" : "", dot: p.warn ? AVISO : OK };
   });
-  const itens: Array<[Secao, string, string]> = [
+  const itens: Array<[SecaoMenu, string, string]> = [
     ["agora", "Agora", base], ["historico", "Histórico", `${base}/historico`], ["medicoes", "Medições", `${base}/medicoes`],
     ["equipamentos", "Equipamentos", `${base}/equipamentos`], ["cameras", "Câmeras", `${base}/cameras`], ["regras", "Regras", `${base}/regras`],
   ];
   const menu = itens.map(([id, nome, href]) => {
     const l = link(nav, href);
-    return { nome, href: l.href, go: l.go, cur: id === secao ? "page" : "false", on: id === secao ? "on" : "" };
+    // `curto` é o nome que cabe no menu de baixo do celular (seis itens na largura da tela).
+    return { id, nome, curto: id === "equipamentos" ? "Equip." : nome, href: l.href, go: l.go, cur: id === secao ? "page" : "false", on: id === secao ? "on" : "" };
   });
   return {
     tema: nav.escuro ? "dk" : "", claro: !nav.escuro, escuro: nav.escuro,
     homeHref: home.href, goHome: home.go, plantas, menu,
+    temHora: !!vivo, hora: vivo?.hora ?? "", seloCor: vivo?.cor ?? "transparent",
     pClaro: String(!nav.escuro), pEscuro: String(nav.escuro), onClaro: nav.escuro ? "" : "on", onEscuro: nav.escuro ? "on" : "",
     temaClaro: () => nav.setEscuro(false), temaEscuro: () => nav.setEscuro(true),
   };
@@ -326,7 +338,7 @@ function dia(d: PlantData): { slots: Vals[]; pico: number } {
   return { slots, pico };
 }
 
-export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): Vals {
+export function buildE(d: PlantData, vista: Vista, nav: Nav): Vals {
   const base = `/planta/${d.slug}`;
   const art = ARTE[d.slug] ?? ARTE.barragem;
   const A = d.bomba, R = d.rede;
@@ -417,11 +429,9 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
   const kaNome = A.sys ? "K1" : "Chave";
   // O consumo medido é o total da planta: sem número próprio da carga, a tela diz só o estado.
   const kw = (v: number | null, on: boolean | null, many: boolean) => (v != null ? `${f(v)} kW` : on === true ? (many ? "ligadas" : "ligada") : on === false ? (many ? "desligadas" : "desligada") : "sem medição");
-  const abas: Array<[string, string, boolean]> = [["Agora", base, true], ["Histórico", `${base}/historico`, false], ["Câmeras", `${base}/cameras`, false], ["Regras", `${base}/regras`, false]];
 
   return {
     ...buildBarra(d.slug, "agora", nav),
-    altMin,
     kicker: d.readAt ? `${d.name} · ${fonte} · ${diaMes} às ${hm(d.readAt)}` : `${d.name} · sem leitura`,
     kickerCel: d.readAt ? `${diaMes} às ${hm(d.readAt)} · ${fonte}` : "sem leitura",
     titulo, hora: hm(d.readAt), selo, seloCor: batOff ? CRITICO : d.fresh ? OK : AVISO,
@@ -449,7 +459,6 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav, altMin = "100vh"): 
     diaCargaRot: A.name,
     diaNota: `O que aconteceu hoje, até a última leitura. ${A.name}: faixa marcada pelo consumo medido.`,
     eventos: d.log.map((l) => ({ h: l.when, t: l.note ? `${l.what} (${l.note})` : l.what })), semEventos: d.log.length === 0,
-    abas: abas.map(([nome, href, on]) => { const l = link(nav, href); return { nome, href: l.href, go: l.go, cur: on ? "page" : "false", on: on ? "on" : "" }; }),
 
     // Esquema unifilar
     esqAria: `Esquema elétrico unifilar: ${d.name}`, esqTitulo: `Unifilar: ${d.name}`,

@@ -1,0 +1,21 @@
+/*
+ * Menu de baixo no celular (Rodape em e-tela.tsx): fixo, o mesmo em todas as telas da planta, com todas
+ * as seções. Fica acima da barra de gestos do aparelho (safe-area-inset-bottom).
+ */
+.e-rodape{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));
+  padding:6px max(4px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-left,0px));
+  background:#FFFFFF;border-top:1px solid #DCDADB;font-family:Inter,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+.e-rodape.dk{background:#232122;border-top-color:#3A3738}
+.e-rodape a{min-width:0;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:12px;
+  color:#4A4748;text-decoration:none;font-size:12px;line-height:15px;font-weight:500;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.e-rodape.dk a{color:#CFCCCD}
+.e-rodape a>i{width:48px;max-width:100%;height:28px;border-radius:14px;display:flex;align-items:center;justify-content:center}
+.e-rodape a svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.e-rodape a[aria-current="page"]{color:#252324;font-weight:700}
+.e-rodape.dk a[aria-current="page"]{color:#FFFFFF}
+.e-rodape a[aria-current="page"]>i{background:#F4A433;color:#252324}
+.e-rodape a:active>i{background:rgba(244,164,51,.35)}
+.e-rodape a:focus-visible{outline:3px solid #1F5FD1;outline-offset:-3px}
+.e-rodape.dk a:focus-visible{outline-color:#F4A433}
+/* Aparelho estreito: seis nomes na largura da tela pedem letra um ponto menor. */
+@media (max-width:379px){.e-rodape a{font-size:11px;line-height:14px}}
