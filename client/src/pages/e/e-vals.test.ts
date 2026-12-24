@@ -110,7 +110,7 @@ describe("front E: valores das telas", () => {
       const vistas = new Set<string>();
       let todas = new Set<string>();
       for (const dados of [barragem(), piscinao()]) {
-        const r = conferir(src, buildE(dados, vista, nav, "844px"));
+        const r = conferir(src, buildE(dados, vista, nav));
         expect(r.faltando, `${arquivo} em ${dados.slug}`).toEqual([]);
         r.listasVistas.forEach((l) => vistas.add(l));
         todas = r.listas;
@@ -124,6 +124,35 @@ describe("front E: valores das telas", () => {
     const r = conferir(modelo("e-barra.dc.html"), buildBarra("piscinao", "historico", nav));
     expect(r.faltando).toEqual([]);
     expect([...r.listas].filter((l) => !r.listasVistas.has(l))).toEqual([]);
+  });
+
+  it("fornece todo campo do topo de celular, com e sem a hora da leitura", () => {
+    for (const vivo of [undefined, { hora: "14:09", cor: "#5BD18B" }]) {
+      const v = buildBarra("piscinao", "historico", nav, vivo);
+      const r = conferir(modelo("e-cel-topo.dc.html"), v);
+      expect(r.faltando).toEqual([]);
+      expect([...r.listas].filter((l) => !r.listasVistas.has(l))).toEqual([]);
+      expect(v.temHora).toBe(!!vivo);
+    }
+  });
+
+  it("o menu de baixo do celular tem as seis seções, com nome que cabe na largura da tela", () => {
+    const menu = buildBarra("barragem", "regras", nav).menu as Array<Record<string, string>>;
+    expect(menu.map((m) => m.id)).toEqual(["agora", "historico", "medicoes", "equipamentos", "cameras", "regras"]);
+    expect(menu.every((m) => m.curto.length <= 9)).toBe(true);
+    expect(menu.filter((m) => m.cur === "page").map((m) => m.id)).toEqual(["regras"]);
+    // Em Configurações nenhuma seção da planta fica marcada.
+    expect((buildBarra("barragem", "config", nav).menu as Array<Record<string, string>>).some((m) => m.cur === "page")).toBe(false);
+  });
+
+  it("no celular, cabeçalho e menu são um só para todas as telas (fora dos modelos da tela Agora)", () => {
+    for (const arquivo of ["e-cel-foto.dc.html", "e-cel-esquema.dc.html"]) {
+      expect(modelo(arquivo), arquivo).not.toMatch(/<header|aria-label="Seções"|aria-label="Planta"|width: 390px/);
+    }
+    // Monitor: as três barras de cima têm a mesma marcação.
+    const barra = (arquivo: string) => modelo(arquivo).match(/<header[\s\S]*?<\/header>/)?.[0];
+    expect(barra("e-foto.dc.html")).toBe(barra("e-barra.dc.html"));
+    expect(barra("e-esquema.dc.html")).toBe(barra("e-barra.dc.html"));
   });
 
   it("resume o estado em uma frase", () => {

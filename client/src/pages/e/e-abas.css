@@ -3,7 +3,7 @@
 .cx{--bg:#F3F2F2;--card:#FFFFFF;--well:#F0EEEF;--line:#DCDADB;--ink:#252324;--mut:#5F5C5D;--brand:#F4A433;--onbrand:#252324;--brandink:#8A5200;--brandedge:#B86E00;--focus:#1F5FD1;
   --sun:#C27400;--bat:#0B7567;--load:#1F5FD1;--load2:#6B46C1;--water:#0E7490;--warn:#B86E00;--crit:#B5390B;--tip:rgba(255,255,255,.97);--hover:rgba(0,0,0,.05);
   --tone-ok:#1B7F45;--tone-idle:#5F5C5D;--tone-warn:#8A5200;color-scheme:light;
-  min-height:100vh;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+  min-height:100vh;min-height:calc(100dvh - env(safe-area-inset-top,0px));background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 .cx.dk{--bg:#171617;--card:#232122;--well:#2B292A;--line:#3A3738;--ink:#F2F1F1;--mut:#A8A5A6;--brandink:#F4A433;--brandedge:#F4A433;--focus:#F4A433;
   --sun:#F4A433;--bat:#3CCFB4;--load:#7DB0FF;--load2:#B79CFF;--water:#5CC8FF;--warn:#F4A433;--crit:#FF8A70;--tip:rgba(23,22,23,.96);--hover:rgba(255,255,255,.06);
   --tone-ok:#5BD18B;--tone-idle:#A8A5A6;--tone-warn:#F4A433;color-scheme:dark}
@@ -65,6 +65,8 @@
 .cx-bar>span[data-k="off"]::after{color:var(--crit);left:auto;right:6px;transform:none}
 .cx-bar>span[data-k="on"]::after{left:6px;transform:none}
 .cx-bar>span[data-k="on"]{background:var(--ink)}
+/* Legenda da barra: só no celular, no lugar dos rótulos presos às marcas (ver o bloco de 759 px). */
+.cx-bar-leg{display:none}
 .cx-lims{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .cx-lim{padding:12px;border-radius:14px;background:var(--well);display:flex;flex-direction:column;gap:10px}
 .cx-lim>span{font-size:13px;color:var(--mut)}
@@ -169,7 +171,7 @@
 .cx-alarms li>div b{font-size:15px}
 .cx-alarms p{margin:0}
 .cx-alarms small{font-size:12px;color:var(--mut)}
-.cx-manuals{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.cx-manuals{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:16px}
 .cx-manuals h3{margin:0 0 8px;font-size:15px;font-weight:600}
 .cx-manuals ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
 .cx-manuals a{display:flex;flex-direction:column;gap:2px;min-height:44px;justify-content:center;padding:8px 14px;border-radius:12px;background:var(--well);font-size:14px}
@@ -202,9 +204,40 @@
   .cx-log li>span{grid-column:2;text-align:left}
 }
 
-/* Configurações: as abas usam os componentes do sistema (Tailwind + cores do tema em index.css) dentro do cartão. */
-.cx-config{gap:16px}
-.cx-config [data-slot="card"]{border-radius:16px;box-shadow:none}
+/* Celular: mesma margem lateral do topo e da tela Agora (16 px); rótulos pequenos um ponto maiores. */
+@media (max-width:759px){
+  .cx-main{padding:12px 16px 24px}
+  .cx-facts dt{font-size:12px}
+  /* Barra dos limites: o rótulo preso à marca saía da tela pela esquerda e os dois se encostavam. */
+  .cx-bar{margin-bottom:0}
+  .cx-bar>span::after{content:none}
+  .cx-bar-leg{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;margin:-4px 0 0;font-size:12px;line-height:16px;font-weight:600}
+  .cx-bar-leg span::before{content:"";display:inline-block;width:3px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px;background:var(--ink)}
+  .cx-bar-leg span[data-k="off"]{color:var(--crit)}
+  .cx-bar-leg span[data-k="off"]::before{background:var(--crit)}
+  /* Regra do controlador: no celular o nome vai em cima do texto (lado a lado, o texto ficava numa coluna
+     de poucas palavras). O estilo fixo está no componente, daí o !important. */
+  .cx-kv{grid-template-columns:minmax(0,1fr)!important;gap:2px!important}
+  /* Valor e unidade do ajuste na mesma linha ("5 min" quebrava em duas); sem espaço, o ajuste desce. */
+  .cx-step b{white-space:nowrap}
+  .cx-lim{flex-wrap:wrap}
+  .cx-lim .cx-step{margin-left:auto}
+  /* Janela de horário: as duas horas dividem a largura (em aparelho de 320 px passavam da tela). */
+  .cx-win .cx-row{width:100%}
+  .cx-win .cx-time{flex:1 1 0;width:auto;min-width:0}
+  /* Tabela por mês: no celular rolava mais de uma tela para o lado. Cada mês vira um cartão, com o nome
+     da coluna (data-th) ao lado do valor. */
+  .cx-tablewrap{overflow-x:visible;margin:0}
+  .cx-table-m{min-width:0;display:block}
+  .cx-table-m caption{display:block;padding:0 0 8px}
+  .cx-table-m thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .cx-table-m tbody{display:grid;gap:8px}
+  .cx-table-m tbody tr{display:block;padding:10px 14px 4px;border-radius:12px;background:var(--well)}
+  .cx-table-m tbody th{display:block;padding:0 0 6px;border:0;font-size:15px;text-align:left}
+  .cx-table-m tbody td{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;border:0;border-top:1px solid var(--line);white-space:normal;text-align:right}
+  .cx-table-m tbody td::before{content:attr(data-th);flex:1 1 auto;min-width:0;text-align:left;font-size:13px;line-height:1.35;color:var(--mut);font-weight:400}
+  .cx-table-m tbody td>span{flex:none;white-space:nowrap}
+}
 
 /* Configurações: as abas usam os componentes do sistema (Tailwind + cores do tema em index.css) dentro do cartão. */
 .cx-config{gap:16px}

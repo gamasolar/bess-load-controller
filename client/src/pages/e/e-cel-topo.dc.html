@@ -1,0 +1,28 @@
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Jost:wght@500;600;700&display=swap">
+<style>
+a{color:inherit}
+.gs{--sup:#FFFFFF;--track:#E6E4E5;--ink:#252324;--ink2:#4A4748;--link:#1F5FD1}
+.gs.dk{--sup:#232122;--track:#333031;--ink:#F2F1F1;--ink2:#CFCCCD;--link:#9CC2FF}
+.tm{background:transparent;color:#D4D1D2}
+.tm.on{background:#F4A433;color:#252324}
+.sg{color:var(--ink2);font-weight:500}
+.sg.on{background:var(--sup);color:var(--ink);font-weight:600}
+.tm:focus-visible{outline:3px solid #F4A433;outline-offset:2px}
+.sg:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+</style>
+</helmet>
+<div class="gs {{ tema }}" style="max-width: 520px; margin: 0 auto; box-sizing: border-box; padding: 12px 16px 0; display: flex; flex-direction: column; gap: 12px; font-family: 'Inter', system-ui, sans-serif; font-variant-numeric: tabular-nums; line-height: normal">
+
+<header style="background: #373435; border-radius: 14px; min-height: 52px; box-sizing: border-box; padding: 6px 8px 6px 14px; display: flex; align-items: center; gap: 8px">
+  <a href="{{ homeHref }}" onClick="{{ goHome }}" style="flex: 0 1 147px; min-width: 0; display: flex; align-items: center; min-height: 44px"><img src="/e/logo-bess-escuro.svg" alt="Gama Solar BESS" style="width: 100%; height: 28px; object-fit: contain; object-position: left center; display: block"></a>
+  <span aria-hidden="true" style="flex: 1 1 0; min-width: 0"></span>
+  <sc-if value="{{ temHora }}" hint-placeholder-val="{{ true }}"><span style="flex: none; display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 17px; color: #D4D1D2"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: {{ seloCor }}"></span>{{ hora }}</span></sc-if>
+  <div role="group" aria-label="Tema da tela" style="flex: none; display: flex; gap: 2px; background: #2B292A; padding: 4px; border-radius: 10px"><button type="button" class="tm {{ onClaro }}" aria-label="Tema claro" aria-pressed="{{ pClaro }}" onClick="{{ temaClaro }}" style="min-height: 40px; width: 40px; padding: 0; border: 0; border-radius: 7px; display: flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button><button type="button" class="tm {{ onEscuro }}" aria-label="Tema escuro" aria-pressed="{{ pEscuro }}" onClick="{{ temaEscuro }}" style="min-height: 40px; width: 40px; padding: 0; border: 0; border-radius: 7px; display: flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg></button></div>
+</header>
+
+<nav aria-label="Planta" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--track); padding: 4px; border-radius: 12px">
+  <sc-for list="{{ plantas }}" as="p" hint-placeholder-count="2"><a href="{{ p.href }}" onClick="{{ p.go }}" aria-current="{{ p.cur }}" class="sg {{ p.on }}" style="min-height: 44px; border-radius: 9px; font-size: 16px; text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 8px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: {{ p.dot }}"></span>{{ p.nome }}</a></sc-for>
+</nav>
+
+</div>

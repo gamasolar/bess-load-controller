@@ -144,6 +144,7 @@ function Controle({ slug }: { slug: string }) {
           <span data-k="off" data-label={`desliga ${lim.off}%`} style={{ left: `${lim.off}%` }} />
           <span data-k="on" data-label={`religa ${lim.on}%`} style={{ left: `${lim.on}%` }} />
         </div>
+        <p className="cx-bar-leg" aria-hidden="true"><span data-k="off">desliga {lim.off}%</span><span data-k="on">religa {lim.on}%</span></p>
         <div className="cx-lims">
           <div className="cx-lim" data-dirty={lim.off !== saved.off}>
             <span>Desliga em</span>
