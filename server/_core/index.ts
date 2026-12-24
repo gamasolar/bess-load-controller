@@ -6,7 +6,7 @@ import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerAuthRoutes } from "../auth";
 import { registerUploadRoutes } from "../upload-routes";
-import { appRouter, startAutoFetch, startMqttStateSync } from "../routers";
+import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { startAdaptivePolling } from "../poll-scheduler";
@@ -104,16 +104,11 @@ async function startServer() {
 
   server.listen(port, () => {
     console.log(`Server running on http://localhost:${port}/`);
-    // MVP v2 control loop is gated by env flag — defaults to v1 until
-    // validated in Fase 4. Set USE_MVP_V2_CONTROL=true to switch.
-    const useMvpV2 = process.env.USE_MVP_V2_CONTROL === "true";
-    if (useMvpV2) {
-      console.log("[Boot] USE_MVP_V2_CONTROL=true — adaptive polling + control-engine ATIVOS");
-      startAdaptivePolling();
-    } else {
-      startAutoFetch();
-    }
-    // MQTT polling + DB sync runs in both modes (state observation only)
+    // Leitura da FusionSolar + control-engine (v2). O laço v1 (startAutoFetch), que só
+    // comandava a automação antiga por MQTT, saiu em 24/12/2026 junto com ela; por isso
+    // USE_MVP_V2_CONTROL não escolhe mais nada.
+    console.log("[Boot] Leitura da FusionSolar + control-engine ATIVOS (o painel não comanda a carga)");
+    startAdaptivePolling();
     // Telemetria completa: grava o pacote bruto que a FusionSolar já entrega.
     // Sem consultas a mais; não participa do controle. TELEMETRY_CAPTURE=off desliga.
     if (isTelemetryCaptureEnabled()) {
@@ -254,7 +249,6 @@ async function startServer() {
         getCameraStreamer(getStorageRoot()).start(cams);
       }).catch((e) => console.warn("[Camera] não li o cadastro de câmeras:", e instanceof Error ? e.message : e));
     }
-    startMqttStateSync();
     // Snapshot diário da operação da bomba (recovery + cron horário)
     startPumpDailyJob();
     // Leitura AO VIVO do SmartLogger direto da usina (camada 1 da escada de

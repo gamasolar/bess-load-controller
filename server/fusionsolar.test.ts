@@ -39,19 +39,3 @@ describe("FusionSolar API Credentials", () => {
     }
   }, 30000);
 });
-
-describe("MQTT Broker Credentials", () => {
-  it("should have MQTT credentials configured", () => {
-    const host = process.env.MQTT_BROKER_HOST ?? "";
-    const port = process.env.MQTT_BROKER_PORT ?? "";
-    const user = process.env.MQTT_USERNAME ?? "";
-    const pass = process.env.MQTT_PASSWORD ?? "";
-
-    expect(host).not.toBe("");
-    expect(port).not.toBe("");
-    expect(user).not.toBe("");
-    expect(pass).not.toBe("");
-    expect(host).toBe("92.112.179.225");
-    expect(port).toBe("1883");
-  });
-});

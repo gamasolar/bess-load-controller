@@ -1,9 +1,10 @@
 /**
  * Ações registradas pelo painel (bess_actions) em linguagem de tela.
  *
- * O laço de controle antigo do painel ainda manda ligar/desligar pela automação aposentada (Sonoff) quando
- * a faixa do banco manda; ela não responde e nada muda na planta. Essas tentativas chegavam à tela como
- * "Desligou a bomba", centenas por dia. Aqui viram "Tentou desligar, sem efeito" e as seguidas viram uma linha.
+ * Até 24/12/2026 o laço de controle antigo do painel mandava ligar/desligar pela automação aposentada (Sonoff)
+ * quando a faixa do banco mandava; ela não respondia e nada mudava na planta. Essas tentativas chegavam à tela
+ * como "Desligou a bomba", centenas por dia. Ficam no histórico: aqui viram "Tentou desligar, sem efeito" e as
+ * seguidas viram uma linha. Desde então o painel não manda mais comando nenhum.
  */
 export interface AcaoPainel {
   timestamp: Date | string;

@@ -136,6 +136,7 @@ Quem usa hoje: 1 usuário admin (`fernando@gamasolar.com.br`). `ALLOW_SIGNUP=fal
 | 2026-12-24 | Revisão tela por tela com dados reais | Feita numa bancada só de leitura (consultas públicas vindas da produção, as protegidas calculadas por uma cópia do servidor, mutações recusadas). Corrigido: `scada-theme.css` (tema azul antigo) ainda era carregado depois de `index.css` e sobrescrevia as cores do E em Configurações/Login (removido); no Piscinão o K1 do Pi é da rede dos poços e a guarda só tem os poços (`regra-http` manda `bombas: null`; `ControllerRule.pumps` aceita null; tela, regra, próxima ação e Regras tratam planta só com poços; `CONTROLLER_RULE_HOSTS` ganha o Piscinão); contator fechado sem consumo vira aviso, sem fluxo; frequência/tensão 0 do inversor em espera = sem leitura; tentativas sem efeito do controle antigo do painel (Sonoff aposentado, centenas por dia) aparecem agrupadas como "Tentou desligar …, sem efeito" (`lib/acoes.ts`); manual do relé sem marca; tópico MQTT fora da tela; poços ligados no quadro usam o piso dos poços. Alertas de energia: planta sem bombas na regra segue sem a visão do controlador (como antes). |
 | 2026-12-24 | Front E em todo o sistema | Câmeras entram na planta (`/planta/<planta>/cameras`, `ECameras.tsx`), com a mesma lógica de vídeo e comando de antes (`components/camera`). Configurações, Login e Convite passam para o desenho do E; tema global = cores do E, claro e escuro, seguindo a barra. Removidos `Cameras.tsx`, `CameraView.tsx`, `cameras.css`, `camera/Sheet.tsx`, `DashboardLayout*`, `ThemeContext`, a aba Personalização (`PersonalizacaoTab`, `BackgroundUpload`, `v2/motor-presets`) e os logos antigos (`logo.png`, `logo-full.png`). Só front. |
 | 2026-12-24 | Cargas do Piscinão medidas + aviso dos poços | Levantamento com a leitura direta de 06 a 24/12 cruzada com as manobras da guarda: poços ≈ 14 kW, bomba de 100 CV 55–80 kW, só em dia útil. A regra "poços acima de 85 kW junto com a bomba" saiu das horas de bomba e da tela (a bomba sozinha chega a 101 kW). Achado: depois de uma queda rápida do contator (22/12 07:18, 23/12 07:00), os poços não religam sozinhos. Novo aviso `POCOS_SEM_CONSUMO` (só leitura, `POCOS_ALERT=off` desliga). Laço de controle (§14) intocado. |
+| 2026-12-24 | Comando antigo (Sonoff/MQTT) removido do painel | O painel parou de mandar comando: o laço tentava desligar o Sonoff morto a cada leitura com SOC ≤ 25% (95 tentativas em 18/12, 128 em 19/12). Saíram `mqtt-tasmota.ts`, `mqtt-dispatch.ts`, `connectivity-alarm.ts` (alarmes `AUTOMACAO_OFFLINE`/`MQTT_BROKER_OFFLINE`), `load-monitor.ts` (`LOAD_FAILURE`), o laço v1 (`evaluateLoadControl`/`startAutoFetch`; `USE_MVP_V2_CONTROL` não escolhe mais nada), a sincronia de estado do Sonoff e a rota `bess.command`. Em `control-engine.ts`, **`decideAction` não mudou**; `applyDecision` agora só anota em `lastDecision` ("… não enviado: o painel não comanda a carga"), sem linha em `bess_actions`, sem `loadStatus`/cooldown. `pollSite` e `pickPollInterval` continuam fazendo as mesmas leituras (o bloco do monitor de carga saiu de dentro do `pollSite`; `loadHealth` passa a ficar nulo). Colunas do banco (`mqttTopic`, `sonoff*`, `loadHealth`) e a dependência `mqtt` no `package.json` ficaram (tirar a dependência exige regenerar o lockfile). Com isso o broker em `srv769185` não tem mais uso pelo painel. |
 | 2026-12-23 | Front E: autorização e roteiro de publicação | O operador autorizou publicar o front E em janela fora do horário de operação, com merge do pull request 1, build e reinício feitos no servidor (horário do reinício combinado com ele antes). Roteiro passo a passo, com conferência e volta atrás, em `docs/front/PUBLICAR-FRONT-E.md`. O operador decidiu também que o repositório no GitHub passa a ser privado. Até o reinício acontecer, o que roda em produção é o front anterior. |
 | (futuro) | Caminho 2 | Modbus TCP direto no SmartLogger 3000 — depende de visita técnica. |
 
@@ -176,8 +177,6 @@ Quem usa hoje: 1 usuário admin (`fernando@gamasolar.com.br`). `ALLOW_SIGNUP=fal
 - Frontend React carrega, /login, /, /site/:slug
 - tRPC: auth.me, auth.logout, system.health, bess.*
 - MySQL connection pool
-- MQTT conexão ao broker remoto + polling de 30s do Sonoff
-- Sonoff da Barragem reporta estado real
 - systemd com restart automático, nginx reverse proxy, Cloudflare Tunnel
 - **FusionSolar Northbound** ativo, SOC + battery_power + pv_power + load_power fluindo
 - **Controle automático MVP v2** Barragem: TURN_OFF/TURN_ON literais conforme `socMinDesliga`/`socMinReliga` da config
@@ -186,7 +185,7 @@ Quem usa hoje: 1 usuário admin (`fernando@gamasolar.com.br`). `ALLOW_SIGNUP=fal
 - **`triggerSitePoll`** força reagendamento imediato após mudança de modo/config/comando manual
 - **INV1 da Barragem corrigido no DB** (2026-05-07): trocado fisicamente, `fusionsolarInverterIds` atualizado pra `["1000000055696640","1000000054174515"]` — 2 inversores ativos somando PV correto.
 - **`API_CALL_DELAY_MS=70s`** (2026-05-07) mitiga rate limit Huawei: `getDevRealKpi` é 1 call/janela rolante 60s POR ENDPOINT, e battery+inverter usam o mesmo endpoint. 70s = 60s da janela + 10s de margem clock-skew.
-- **Alarmes de conectividade da automação** (2026-08-30): `server/connectivity-alarm.ts` + sweep em `routers.ts` (mesmo ciclo de 30s do sweep de divergência). Abre `SONOFF_OFFLINE` (CRITICAL) após 15min de dispositivo mudo e `MQTT_BROKER_OFFLINE` (CRITICAL) após 5min sem broker; fecha sozinho na volta. Marcador persistido em `bess_state.sonoffOfflineSince` (sobrevive a restart). Chama `notifyCriticalAlarm` → no-op enquanto Telegram não estiver configurado. **⚠️ SUPERADO na Barragem (2026-10-21):** o `sweepConnectivityAlarms` agora PULA e fecha o `AUTOMACAO_OFFLINE` para sites com relé Waveshare (`hasWaveshareController`) — o Sonoff foi aposentado; quem alarma a falta do controlador é o `RELE_OFFLINE` do Waveshare. O broker MQTT segue monitorado.
+- ~~**Alarmes de conectividade da automação** (2026-08-30)~~ **removidos em 2026-12-24** junto com o Sonoff: `server/connectivity-alarm.ts` + sweep em `routers.ts` (mesmo ciclo de 30s do sweep de divergência). Abre `SONOFF_OFFLINE` (CRITICAL) após 15min de dispositivo mudo e `MQTT_BROKER_OFFLINE` (CRITICAL) após 5min sem broker; fecha sozinho na volta. Marcador persistido em `bess_state.sonoffOfflineSince` (sobrevive a restart). Chama `notifyCriticalAlarm` → no-op enquanto Telegram não estiver configurado. **⚠️ SUPERADO na Barragem (2026-10-21):** o `sweepConnectivityAlarms` agora PULA e fecha o `AUTOMACAO_OFFLINE` para sites com relé Waveshare (`hasWaveshareController`) — o Sonoff foi aposentado; quem alarma a falta do controlador é o `RELE_OFFLINE` do Waveshare. O broker MQTT segue monitorado.
 - **Supervisão do relé Waveshare** (2026-10-21, Fase 1 do Caminho 2): `server/waveshare.ts` (SÓ-LEITURA) + `server/waveshare-live.ts` leem o relé da Barragem (`192.168.88.20`, Modbus TCP 502) a cada 10 s em memória (`getRelayLive`), endpoint `bess.liveWaveshare`. Sweep de 30 s abre/fecha `RELE_OFFLINE` (CRITICAL, 15 min sem resposta) e `DIVERGENCIA_RETORNO` (WARNING; só com a DI do retorno cabeada via `WAVESHARE_CONTACTOR_AUX`). Mostra controlador/relé/retorno no cockpit beta `/scada`. **Não comanda a bomba** (quem comanda é o Pi); comandar pelo dashboard é Fase 2. Relé aceita múltiplos clientes — o leitor não atrapalha o Pi. `WAVESHARE_LIVE=off` desliga.
 - **Feature de compensação de overshoot BMS** (2026-05-07) implementada e dormente: campo `bess_config.overshootFactor` com default 0; ativo só com factor>0 via UI. Ver §14.
 
@@ -290,6 +289,8 @@ sudo mysql bess_dashboard -e "
   FROM bess_readings r JOIN bess_sites s ON s.id = r.siteId
   ORDER BY r.createdAt DESC LIMIT 10;"
 
+# (Removido em 2026-12-24: o painel não usa mais o broker MQTT nem o Sonoff.
+#  Os comandos abaixo ficam só como registro; não há mais dispositivo respondendo.)
 # MQTT — pingar broker remoto
 mosquitto_sub -h 92.112.179.225 -p 1883 -u bess_user -P "$MQTT_PASS" \
   -t 'tele/bess_sonoff/LWT' -C 1 -W 5
@@ -336,7 +337,7 @@ history -c
 **"Nenhuma condição satisfeita" / bomba não age esperado**
 - `decideAction` é estritamente literal: TURN_OFF se `pumpState=ON ∧ SOC ≤ socMinDesliga`, TURN_ON se `pumpState=OFF ∧ SOC ≥ socMinReliga ∧ janela ∧ socSource=REAL`. Sem essas condições, não age. Verificar `bess_config.controlMode` (`AUTO` vs `MANUAL`), `bess_state.cooldownUntil` (cooldown ativo), `bess_state.lastTelemetryAt` (idade da leitura).
 
-**Sonoff offline (`tele/bess_sonoff/LWT` retorna `Offline`)**
+**Sonoff offline (`tele/bess_sonoff/LWT` retorna `Offline`)** — *histórico: o Sonoff foi aposentado e o código que falava com ele saiu em 2026-12-24.*
 - Causa em ~99% dos casos: Starlink da planta intermitente, ou Sonoff caiu de Wi-Fi e precisa reboot físico. Não tem fix remoto — depende de alguém na planta.
 - Verificar broker está ativo: `mosquitto_sub -h 92.112.179.225 ... '$SYS/broker/uptime' -C 1 -W 3`.
 - **Roteiro de diagnóstico (validado em 2026-08-30):**
@@ -450,7 +451,6 @@ sudo systemctl restart cloudflared
 3. `systemctl is-active bess-dashboard nginx cloudflared mysql` pra confirmar que tudo está vivo.
 4. **Não modifique** estes arquivos sem motivo forte:
    - `server/fusionsolar.ts` — exceto a parte de device-IDs já corrigida (interface tem campos `id`, `devDn`, `devId` opcionais).
-   - `server/mqtt-tasmota.ts` — protocolo Tasmota delicado.
    - `server/report-generator.ts` — geração de PDF.
    - `server/db.ts` — accessors do banco; `upsertUser` aceita `passwordHash` corretamente.
    - `shared/energy-flow-logic.ts` — lógica de cálculo de fluxo.
@@ -586,7 +586,7 @@ sudo systemctl restart cloudflared
 
 **Conferência.** `pnpm vitest run client/src/pages/e server/pump-hours.test.ts` roda os testes do front (campos dos modelos, frases, leitura velha, regra de carga, endereços). `.github/workflows/conferencia.yml` roda `pnpm check`, esses testes e `pnpm build` em cada pull request; não publica nada.
 
-**O que os fronts antigos tinham e o E não tem** (decisão a tomar com o operador, se fizer falta): previsão do tempo (`bess.weather`), ciclos da bateria (`telemetry.cycles`), estatística antiga de bomba (`bess.pumpStats`, trocada pelas horas de bomba) e o botão de ligar/desligar pela via antiga (`bess.command`, que falava com o dispositivo aposentado). As rotas do servidor continuam lá, sem uso pelo front.
+**O que os fronts antigos tinham e o E não tem** (decisão a tomar com o operador, se fizer falta): previsão do tempo (`bess.weather`), ciclos da bateria (`telemetry.cycles`), estatística antiga de bomba (`bess.pumpStats`, trocada pelas horas de bomba). As rotas do servidor continuam lá, sem uso pelo front. O botão de ligar/desligar pela via antiga (`bess.command`) saiu em 24/12 junto com o Sonoff.
 
 **Pendências do front.** (0) "Hoje" e a meia-noite do gráfico do dia usam o fuso do navegador, não o da planta: aberto de outro fuso, as horas de hoje podem aparecer como "sem leitura" perto da virada do dia. (1) As abas das Configurações (`components/settings`) seguem com o desenho dos formulários (cartões e campos de `components/ui`), já nas cores do tema; refazer cada aba no desenho de cartões do E é um passo à parte. A aba "Personalização" (estilo do motor e foto de fundo dos fronts antigos) foi retirada; as colunas `cardCustomization`/`backgroundUrl` ficaram no banco, sem uso. (2) Posição dos marcadores sobre a foto é ilustrativa e fixa em `e-vals.ts` (`ARTE`). (3) Dependências que só os fronts removidos usavam continuam no `package.json` (tirar exige regenerar o lockfile). (4) Fase 2 do comando.
 

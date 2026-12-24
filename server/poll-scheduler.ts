@@ -15,13 +15,11 @@
  */
 
 import { eq } from "drizzle-orm";
-import { getDb, addAlarm, closeAlarmsByType } from "./db";
+import { getDb } from "./db";
 import { bessSites, bessReadings, bessState } from "../drizzle/schema";
 import { getFusionSolarClient, isFusionSolarConfigured } from "./fusionsolar";
 import { evaluateAndAct } from "./control-engine";
 import { getSiteRuntimeState } from "./control-engine";
-import { evaluateLoadHealth } from "./load-monitor";
-import { hasWaveshareController } from "./waveshare-live";
 
 const DELAY_BETWEEN_SITES_MS = 15_000; // respeitar rate limit Northbound (10s+)
 
@@ -233,63 +231,8 @@ async function pollSite(slug: string): Promise<void> {
         );
       }
 
-      // 2. Load monitor — calcula etiqueta antes da leitura ser persistida pra
-      //    que o INSERT carregue o loadHealth (alinha histórico de leituras com saúde).
-      let computedLoadHealth: string | null = null;
-      try {
-        const fresh = await getSiteRuntimeState(slug);
-        // Pula load-monitor em sites read-only (sem MQTT/automação) — não temos
-        // como verificar a automação pra cross-check, então qualquer "FAILED" é
-        // falso positivo (a "carga" do FusionSolar é o consumo da planta inteira,
-        // não da bomba específica que monitoraríamos via automação).
-        // Sites com relé Waveshare (ex.: Barragem) não entram no monitor por
-        // potência: a bomba tem inversor de frequência (roda abaixo de 30% da
-        // placa) e a "carga" da FusionSolar é da planta inteira — o FAILED vira
-        // falso positivo. A confirmação correta virá do relé + retorno do
-        // contator (Fase 2). Igual ao sweep de conectividade, que já os pula.
-        if (fresh && process.env.LOAD_MONITOR_ENABLED === "true" && site.mqttTopic && !hasWaveshareController(slug)) {
-          const decision = evaluateLoadHealth({
-            state: fresh.state,
-            pumpPowerCv: site.pumpPowerCv ?? 30,
-            pumpCount: site.pumpCount ?? 1,
-            thresholdOverrideKw: process.env.LOAD_MIN_KW_OK
-              ? Number(process.env.LOAD_MIN_KW_OK)
-              : undefined,
-          });
-
-          await db.update(bessState).set({
-            loadHealth: decision.health,
-            loadFailureSince: decision.nextFailureSince,
-          }).where(eq(bessState.siteId, site.id));
-
-          computedLoadHealth = decision.health;
-
-          const shadow = process.env.LOAD_MONITOR_SHADOW === "true";
-          if (shadow) {
-            console.log(
-              `[load-monitor:shadow] ${slug} health=${decision.health}` +
-              ` cmd=${fresh.state.loadStatus} sonoff=${fresh.state.sonoffPower}` +
-              ` load=${loadPower?.toFixed(2) ?? "null"}kW` +
-              ` bat=${battPower?.toFixed(2) ?? "null"}kW pv=${pvPower?.toFixed(2) ?? "null"}kW`
-            );
-          } else {
-            if (decision.health === "FAILED") {
-              await addAlarm(
-                site.id,
-                "WARNING",
-                "LOAD_FAILURE",
-                `Comando ON sem consumo detectado (carga ${loadPower?.toFixed(1) ?? "?"}kW). Verificar softstarter/motor.`,
-              );
-            } else if (decision.health === "RUNNING_OK" || decision.health === "OFF_OK") {
-              await closeAlarmsByType("LOAD_FAILURE", site.id);
-            }
-          }
-        }
-      } catch (err) {
-        console.error(`[load-monitor] ${slug}: erro não-fatal —`, err);
-      }
-
-      // 3. INSERT da leitura JÁ com loadHealth (histórico unificado).
+      // 2. INSERT da leitura. O monitor de carga (loadHealth) comparava o comando com o
+      //    estado da automação antiga (Sonoff), aposentada em 24/12/2026: a coluna fica nula.
       await db.insert(bessReadings).values({
         siteId: site.id,
         soc: fin(soc),
@@ -299,7 +242,6 @@ async function pollSite(slug: string): Promise<void> {
         busVoltage: fin(battery.bus_voltage),
         pvPower,
         loadPower,
-        loadHealth: computedLoadHealth,
         valid: true,
       });
     } else {
@@ -344,11 +286,6 @@ function scheduleNext(slug: string, intervalMinutes: number): void {
 
 export async function startAdaptivePolling(): Promise<void> {
   if (_started) return;
-  // Defesa: nunca rodar em paralelo com o legacy startAutoFetch (v1).
-  if (process.env.USE_MVP_V2_CONTROL !== "true") {
-    console.warn("[PollScheduler] startAdaptivePolling ignorado — USE_MVP_V2_CONTROL≠true (v1 está ativo).");
-    return;
-  }
   _started = true;
 
   const db = await getDb();

@@ -20,7 +20,6 @@ import {
 } from "./db";
 import { users, bessActions, bessSites } from "../drizzle/schema";
 import { isFusionSolarConfigured, getFusionSolarClient } from "./fusionsolar";
-import { isMqttConfigured } from "./mqtt-tasmota";
 import { loginLocalPermitido } from "./central";
 
 /** Com a Central de Acesso, senha, convite e papel são dela — aqui recusa. */
@@ -282,13 +281,10 @@ export const systemAdminEndpoints = {
   info: adminProcedure.query(async () => {
     const sites = await getAllSites();
     const fsOk = isFusionSolarConfigured();
-    const mqttOk = isMqttConfigured();
 
-    let mqttLive = false;
     let fsLastTelemetry: Date | null = null;
     for (const s of sites) {
       const st = await getBessState(s.id);
-      if (st?.mqttConnected) mqttLive = true;
       if (st?.lastTelemetryAt && (!fsLastTelemetry || new Date(st.lastTelemetryAt) > fsLastTelemetry)) {
         fsLastTelemetry = new Date(st.lastTelemetryAt);
       }
@@ -310,8 +306,7 @@ export const systemAdminEndpoints = {
       nodeVersion: process.version,
       uptimeSeconds: Math.round(process.uptime()),
       fusionsolar: { configured: fsOk, lastTelemetryAt: fsLastTelemetry },
-      mqtt: { configured: mqttOk, anySiteConnected: mqttLive },
-      controlMode: process.env.USE_MVP_V2_CONTROL === "true" ? "v2" : "v1",
+      controlMode: "v2",
       counters: { actions24h, actions7d, alarmsActive },
       sites: sites.length,
     };
