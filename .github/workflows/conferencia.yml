@@ -1,0 +1,49 @@
+# Conferência automática de cada pull request: tipos, testes do front e build.
+# Não publica nada e não toca no servidor; só diz se o código monta.
+name: Conferência
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conferencia-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      # O lockfile foi regenerado na migração e pode divergir (ver CLAUDE.md): nunca com --frozen-lockfile.
+      - name: Instalar dependências
+        run: pnpm install --no-frozen-lockfile
+      # Em 22/12/2026 o tsc já acusava 11 erros em seis arquivos que este front não toca (lista abaixo).
+      # Até eles serem corrigidos, o passo mostra tudo e só falha com erro em qualquer OUTRO arquivo.
+      # Corrigiu um arquivo? Tire-o da lista, para ele voltar a ser conferido.
+      - name: Tipos (tsc)
+        run: |
+          pnpm check > tsc.log 2>&1 || true
+          cat tsc.log
+          conhecidos='^(client/src/components/DashboardLayout\.tsx|client/src/components/camera/useTalk\.ts|client/src/components/settings/GoogleMapPicker\.tsx|server/db\.ts|server/poll-scheduler\.ts|server/upload-routes\.ts)\('
+          novos=$(grep 'error TS' tsc.log | grep -v -E "$conhecidos" || true)
+          antigos=$(grep 'error TS' tsc.log | grep -c -E "$conhecidos" || true)
+          echo "::notice::Erros de tipo antigos, em arquivos fora deste front: $antigos"
+          if [ -n "$novos" ]; then
+            echo "::error::Erros de tipo novos:"
+            echo "$novos"
+            exit 1
+          fi
+      - name: Testes do front E e das horas de bomba
+        run: pnpm vitest run client/src/pages/e server/pump-hours.test.ts
+      - name: Build
+        run: pnpm build

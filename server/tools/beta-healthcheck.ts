@@ -5,7 +5,7 @@
  * (endpoints públicos liveWaveshare/liveSmartlogger) em vez de abrir conexão nova
  * no relé — o relé Waveshare é sensível a conexão nova e uma piscada dava falso
  * alarme. O leitor persistente do serviço é o sinal certo. Confere também que as
- * páginas /scada respondem.
+ * páginas das plantas (/planta/<planta>) respondem.
  *
  * Fala com o SERVIÇO LOCAL (127.0.0.1:3010) por padrão: a URL pública está atrás
  * do Cloudflare Access (desde 04/12/2026), que devolve 302 em TODA requisição não
@@ -79,8 +79,8 @@ async function runChecks(): Promise<string[]> {
   // 1) Páginas do beta respondem? 2xx/3xx = serviço vivo (3xx é redirect de login,
   //    não é queda). Só acusa 4xx/5xx ou ausência de resposta.
   for (const slug of ["barragem", "piscinao"]) {
-    const st = await pageStatus(`/scada/${slug}`);
-    if (st === 0 || st >= 400) problems.push(`Página /scada/${slug} respondeu ${st || "sem resposta"}.`);
+    const st = await pageStatus(`/planta/${slug}`);
+    if (st === 0 || st >= 400) problems.push(`Página /planta/${slug} respondeu ${st || "sem resposta"}.`);
   }
 
   // 2) Relé Waveshare — pela visão do serviço (não abre conexão nova no relé)

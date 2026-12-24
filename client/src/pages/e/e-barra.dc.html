@@ -1,0 +1,57 @@
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Jost:wght@500;600;700&display=swap">
+<style>
+a{color:inherit}
+.gs{--bg:#F3F2F2;--sup:#FFFFFF;--sub:#F7F6F6;--line:#DCDADB;--track:#E6E4E5;--ink:#252324;--ink2:#4A4748;--ink3:#666364;--sol:#8A5200;--bat:#0B7567;--carga:#1F5FD1;--ok:#1B7F45;--aviso:#8A5200;--link:#1F5FD1;--fsol:#F4A433;--fbat:#17A08C;--fcarga:#2F6FDE;--fpoco:#9DBDF3;--palco:#1F1E1F}
+.gs.dk{--bg:#171617;--sup:#232122;--sub:#2B292A;--line:#3A3738;--track:#333031;--ink:#F2F1F1;--ink2:#CFCCCD;--ink3:#A8A5A6;--sol:#F4A433;--bat:#3CCFB4;--carga:#7DB0FF;--ok:#5BD18B;--aviso:#F4A433;--link:#9CC2FF;--fsol:#F4A433;--fbat:#3CCFB4;--fcarga:#7DB0FF;--fpoco:#4A72B8;--palco:#121112}
+.gs a.lk{color:var(--link)}
+.pl{color:#D4D1D2;font-weight:500}
+.pl.on{background:#4E4B4C;color:#FFFFFF;font-weight:600}
+.nv{color:#D4D1D2;font-weight:400;text-decoration:none}
+.nv.on{color:#FFFFFF;font-weight:600;text-decoration:underline;text-decoration-color:#F4A433;text-decoration-thickness:3px;text-underline-offset:12px}
+.nv:hover,.pl:hover{background:rgba(255,255,255,.1)}
+.pl.on:hover{background:#4E4B4C}
+.tm{background:transparent;color:#D4D1D2}
+.tm.on{background:#F4A433;color:#252324}
+.sg{color:var(--ink2);font-weight:500}
+.sg.on{background:var(--sup);color:var(--ink);font-weight:600}
+.tm:focus-visible,.nv:focus-visible,.pl:focus-visible{outline:3px solid #F4A433;outline-offset:2px}
+.sg:focus-visible,.lk:focus-visible,.bt:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.pin:hover .tag,.pin:focus-visible .tag{border-color:#F4A433 !important}
+.pin:focus-visible{outline:3px solid #F4A433;outline-offset:3px;border-radius:12px}
+.cb{cursor:not-allowed;font-family:inherit}
+.dt{animation:pu 2.4s ease-out infinite}
+@keyframes pu{0%{box-shadow:0 0 0 0 rgba(255,255,255,.6)}70%,100%{box-shadow:0 0 0 12px rgba(255,255,255,0)}}
+.fe{fill:none;stroke-width:3;stroke-linecap:round;stroke-dasharray:8 7;animation:fe 1.2s linear infinite;filter:drop-shadow(0 0 3px rgba(0,0,0,.6))}
+.fe.off{animation:none;opacity:.3}
+@keyframes fe{to{stroke-dashoffset:-30}}
+.fl>path{stroke-dasharray:7 6;animation:fl 1.1s linear infinite}
+@keyframes fl{to{stroke-dashoffset:-26}}
+@media (prefers-reduced-motion:reduce){.dt,.fe,.fl>path{animation:none}}
+/* Tela estreita: barra em duas linhas, seções em faixa que rola de lado. */
+@media (max-width:759px){
+.bw{padding:12px 12px 0 !important}
+.bh{padding:6px 8px 6px 12px !important;gap:6px 8px !important}
+.bh .lg{height:28px !important}
+.bh .pl{padding:0 12px !important}
+.bt2{margin-left:auto}
+.bh .tx{display:none}
+.bn{order:5;width:100%;margin-left:0 !important;flex-wrap:nowrap !important;overflow-x:auto;scrollbar-width:none}
+.bn::-webkit-scrollbar{display:none}
+.bn .nv{flex:none;padding:0 12px !important;font-size:14px !important}
+.nv.on{text-underline-offset:9px}
+}
+</style>
+</helmet>
+<div class="gs bw {{ tema }}" style="max-width: 1440px; margin: 0 auto; padding: 20px 28px 0; box-sizing: border-box; font-family: 'Inter', system-ui, sans-serif; line-height: normal">
+<header class="bh" style="background: #373435; border-radius: 14px; padding: 8px 10px 8px 20px; display: flex; align-items: center; gap: 8px 28px; flex-wrap: wrap">
+  <a href="{{ homeHref }}" onClick="{{ goHome }}" style="display: flex; align-items: center; min-height: 44px"><img class="lg" src="/e/logo-bess-escuro.svg" alt="Gama Solar BESS" style="height: 40px; width: auto; display: block"></a>
+  <nav aria-label="Planta" style="display: flex; gap: 4px; background: #2B292A; padding: 4px; border-radius: 10px">
+    <sc-for list="{{ plantas }}" as="p" hint-placeholder-count="2"><a href="{{ p.href }}" onClick="{{ p.go }}" aria-current="{{ p.cur }}" class="pl {{ p.on }}" style="min-height: 44px; padding: 0 16px; border-radius: 7px; font-size: 15px; text-decoration: none; display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: {{ p.dot }}"></span>{{ p.nome }}</a></sc-for>
+  </nav>
+  <nav aria-label="Seções" class="bn" style="display: flex; gap: 2px; margin-left: auto; flex-wrap: wrap">
+    <sc-for list="{{ menu }}" as="m" hint-placeholder-count="6"><a href="{{ m.href }}" onClick="{{ m.go }}" aria-current="{{ m.cur }}" class="nv {{ m.on }}" style="min-height: 44px; padding: 0 14px; display: flex; align-items: center; border-radius: 8px; font-size: 15px">{{ m.nome }}</a></sc-for>
+  </nav>
+  <div role="group" aria-label="Tema da tela" class="bt2" style="flex: none; display: flex; gap: 2px; background: #2B292A; padding: 4px; border-radius: 10px"><button type="button" class="tm {{ onClaro }}" aria-label="Tema claro" aria-pressed="{{ pClaro }}" onClick="{{ temaClaro }}" style="min-height: 40px; padding: 0 12px; border: 0; border-radius: 7px; display: flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg><span class="tx">Claro</span></button><button type="button" class="tm {{ onEscuro }}" aria-label="Tema escuro" aria-pressed="{{ pEscuro }}" onClick="{{ temaEscuro }}" style="min-height: 40px; padding: 0 12px; border: 0; border-radius: 7px; display: flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg><span class="tx">Escuro</span></button></div>
+</header>
+</div>

@@ -15,7 +15,7 @@ export default defineConfig({
         name: "BESS Load Controller — Gama Solar",
         short_name: "BESS Gama",
         description: "Monitoramento e controle das microrredes BESS Gama Solar",
-        start_url: "/tablet",
+        start_url: "/",
         scope: "/",
         // `display: "fullscreen"` esconde URL bar do Chrome, barra de status do
         // Android e a barra de navegação. `display_override` declara cadeia de
@@ -23,9 +23,10 @@ export default defineConfig({
         // standalone ou minimal-ui).
         display: "fullscreen",
         display_override: ["fullscreen", "standalone", "minimal-ui"],
-        orientation: "landscape",
-        background_color: "#0a0a0a",
-        theme_color: "#0a0a0a",
+        // Qualquer orientação: o front tem desenho próprio para celular em pé e para tela larga.
+        orientation: "any",
+        background_color: "#171617",
+        theme_color: "#373435",
         lang: "pt-BR",
         icons: [
           { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
