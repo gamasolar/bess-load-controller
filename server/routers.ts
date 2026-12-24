@@ -798,7 +798,7 @@ export const appRouter = router({
         if (!hasControllerRule(input.slug)) return null;
         const live = getControllerRule(input.slug);
         return {
-          ok: live?.ok ?? false, err: live?.err ?? "ainda sem leitura",
+          ok: live?.ok ?? false, err: live ? live.err : "ainda sem leitura",
           readAt: live?.readAt ?? null, ageMs: live?.readAt ? Date.now() - live.readAt.getTime() : null,
           rule: live?.rule ?? null,
         };

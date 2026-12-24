@@ -12,7 +12,8 @@ type Data = NonNullable<inferRouterOutputs<AppRouter>["bess"]["pumpHours"]>;
 type Day = Data["days"][number];
 
 // Cores do tema (claro ou escuro), definidas em e-abas.css.
-const COLORS = ["var(--load)", "var(--water)"];
+// Segunda carga em roxo: azul-claro e ciano ficavam iguais no tema escuro.
+const COLORS = ["var(--load)", "var(--load2)"];
 const MUT = "var(--mut)", LINE = "var(--line)", CRIT = "var(--crit)";
 
 const h = (v: number | null | undefined) => (v == null ? "–" : v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
@@ -102,7 +103,7 @@ export default function PumpHours({ slug }: { slug: string }) {
               <YAxis domain={[0, 24]} ticks={[0, 6, 12, 18, 24]} unit=" h" stroke={MUT} tick={{ fontSize: 12, fill: MUT }} tickLine={false} axisLine={false} />
               {main && avg(main) != null && (
                 <ReferenceLine y={avg(main)!} stroke={MUT} strokeDasharray="4 4"
-                  label={{ value: `média ${h(avg(main))} h`, position: "insideTopRight", fill: MUT, fontSize: 12 }} />
+                  label={{ value: `média ${h(avg(main))} h`, position: "insideTopLeft", fill: MUT, fontSize: 12 }} />
               )}
               <Tooltip cursor={{ fill: "var(--hover)" }} content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;

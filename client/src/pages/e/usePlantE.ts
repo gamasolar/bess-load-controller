@@ -5,6 +5,7 @@
  * (camada 1, a cada 10 s); a nuvem (camada 2) entra quando a direta falta e para o que só ela tem
  * (inversores, entradas, saúde da bateria, energia do dia). Nada do laço de controle é tocado.
  */
+import { agruparTentativas, textoTentativa } from "@/lib/acoes";
 import { releFresco } from "@/lib/rele";
 import { useMemo } from "react";
 import { trpc } from "@/lib/trpc";
@@ -20,12 +21,13 @@ export type Slug = "barragem" | "piscinao";
 const SITE = {
   barragem: {
     bomba: { name: "Bombas", sys: true },
-    rede: { name: "Rede dos poços", desc: "2 poços", k: "K2" },
+    rede: { name: "Rede dos poços", desc: "2 poços", k: "K2", sys: true },
   },
   piscinao: {
     bomba: { name: "Bomba do café", sys: false },
     // Relação do operador (06/12/2026): submersas de 7,5, 12,5 e 15 CV e centrífuga de 15 CV.
-    rede: { name: "Rede dos poços", desc: "4 bombas, 50 CV", k: "K1" },
+    // sys: a rede dos poços é ligada e desligada pela guarda do Pi (relé 1 → K1), desde 09/12/2026.
+    rede: { name: "Rede dos poços", desc: "4 bombas, 50 CV", k: "K1", sys: true },
   },
 } as const;
 
@@ -94,7 +96,8 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
   const nextKey = items ? JSON.stringify(items.map((a) => [a.key, a.text])) : null;
   const next = useMemo(() => (items ? items.map((a) => ({ key: a.key as string, text: a.text })) : null), [nextKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const alarmsAll = trpc.bess.alarms.useQuery({ slug }, { refetchInterval: 60_000 }).data;
-  const actions = trpc.bess.getActions.useQuery({ slug, limit: 4 }, { refetchInterval: 60_000 }).data;
+  // 60 e não 4: as tentativas sem efeito do controle antigo vêm em rajadas e são agrupadas numa linha.
+  const actions = trpc.bess.getActions.useQuery({ slug, limit: 60 }, { refetchInterval: 60_000 }).data;
   // Manobras do controlador da usina (quem liga e desliga de fato onde ele existe): a mesma consulta da tela de Regras.
   const ctlActs = useControllerActions(slug, 2, ruleQ != null).data;
   const hist = trpc.bess.energyHistory.useQuery({ slug, days: 1 }, { refetchInterval: 5 * 60_000 }).data;
@@ -124,8 +127,10 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
     // Direta: negativo carregando (conferido 05/12). Na tela, + carrega.
     const bat = (slEss != null ? -slEss : null) ?? nn(status.state.currentBatteryPower);
     const load = (fresh ? nn(sl!.loadKw) : null) ?? nn(status.state.currentLoadPower);
-    const busV = (fresh ? nn(sl!.voltageAbV) : null) ?? (cloudOk && invDev.length ? pt(invDev[0], "ab_u") : null);
-    const busHz = cloudOk && invDev.length ? pt(invDev[0], "elec_freq") : null;
+    // Inversor em espera (sem sol) informa 0 Hz e 0 V: isso é "sem leitura", não o barramento parado (a bateria forma a rede).
+    const viva = (v: number | null, min: number) => (v != null && v > min ? v : null);
+    const busV = (fresh ? viva(nn(sl!.voltageAbV), 50) : null) ?? (cloudOk && invDev.length ? viva(pt(invDev[0], "ab_u"), 50) : null);
+    const busHz = cloudOk && invDev.length ? viva(pt(invDev[0], "elec_freq"), 40) : null;
     const sum = (list: Device[], key: string) => { const v = list.map((d) => pt(d, key)).filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
     const sohs = ess.map((d) => pt(d, "battery_soh")).filter((x): x is number => x != null);
     const socs = ess.map((d) => pt(d, "battery_soc")).filter((x): x is number => x != null);
@@ -166,6 +171,7 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
     const alarmText = first ? String(first.description ?? first.type ?? "") : "";
     // Planta com controlador: só a regra dele, e só com leitura recente (next != null).
     const rule = next ? ruleQ?.rule ?? null : null;
+    const ruleMain = rule ? rule.pumps ?? rule.wells : null;
 
     const todayKey = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
     const today = ph?.days.find((d) => d.date === todayKey);
@@ -184,10 +190,14 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
       batOff: fresh && nn(sl!.pcsRunning) === 0, cloudOk,
       readAt: fresh ? new Date(sl!.readAt) : status.state.lastTelemetryAt ? new Date(status.state.lastTelemetryAt) : null,
       soc, socs, units: Math.max(1, ess.length || 1),
-      floor: rule ? rule.pumps.off : status.config.socMinDesliga, religa: rule ? rule.pumps.on : status.config.socMinReliga,
-      win: rule ? `${rule.pumps.from} às ${rule.pumps.to}` : `${status.config.horarioLiberacao} às ${status.config.horarioCorte}`,
+      // Faixa da carga principal da regra do controlador: bombas; onde a guarda só tem os poços (Piscinão), os poços.
+      floor: ruleMain ? ruleMain.off : status.config.socMinDesliga, religa: ruleMain ? ruleMain.on : status.config.socMinReliga,
+      win: ruleMain ? `${ruleMain.from} às ${ruleMain.to}` : `${status.config.horarioLiberacao} às ${status.config.horarioCorte}`,
+      regraCarga: rule && !rule.pumps ? "Poços" : undefined,
       mode: rule ? (rule.mode === "manual" ? "MANUAL" : "AUTO") : status.config.controlMode,
-      ruleMissing: !!ruleQ && !rule,
+      // Planta comandada pelo controlador: sem a regra dele (sem leitura ou servidor sem o endereço), a tela não
+      // usa o banco do painel no lugar.
+      ruleMissing: cfg.bomba.sys || cfg.rede.sys ? !rule : !!ruleQ && !rule,
       next,
       pv, bat, load, busV, busHz,
       availKwh: fresh ? nn(sl!.dischargeableKwh) : null,
@@ -200,16 +210,20 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
         sys: cfg.bomba.sys, on: aOn, kw: aKw, relay: cfg.bomba.sys ? relay : null, contactor: cfg.bomba.sys ? k1 : null,
         semConsumo: aSem,
       },
-      rede: { name: cfg.rede.name, desc: cfg.rede.desc, on: bOn, kw: bKw, k: cfg.rede.k, contactor: redeK, semConsumo: bSem },
+      rede: { name: cfg.rede.name, desc: cfg.rede.desc, on: bOn, kw: bKw, k: cfg.rede.k, contactor: redeK, semConsumo: bSem, sys: cfg.rede.sys },
       loggerOk: fresh,
       alarmCount: alarms.length,
       alarmText: alarmText.length > 140 ? alarmText.slice(0, 139) + "…" : alarmText,
       log: [
-        ...(actions ?? []).map((a) => ({
-          at: new Date(a.timestamp).getTime(),
-          what: (ACT[a.action] ?? a.action) + (a.action === "TURN_ON" || a.action === "TURN_OFF" ? (plural ? " as bombas" : " a bomba") : ""),
-          note: SRC[a.source] ?? String(a.source ?? ""),
-        })),
+        ...agruparTentativas(actions ?? []).map((a) => {
+          const alvo = plural ? "as bombas" : "a bomba";
+          const t = textoTentativa(a, alvo);
+          return {
+            at: new Date(a.timestamp).getTime(),
+            what: t ? t.what : (ACT[a.action] ?? a.action) + (a.action === "TURN_ON" || a.action === "TURN_OFF" ? ` ${alvo}` : ""),
+            note: t ? t.note : SRC[a.source] ?? String(a.source ?? ""),
+          };
+        }),
         ...ctlHistItems(slug, ctlActs).map((c) => ({ at: c.at, what: c.what, note: "controlador da usina" })),
       ].sort((x, y) => y.at - x.at).slice(0, 4).map((x) => ({ when: when(new Date(x.at), now), what: x.what, note: x.note })),
       pump: ph ? { rule: ph.rule, loads, at: phAt } : null,

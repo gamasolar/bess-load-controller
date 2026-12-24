@@ -165,7 +165,9 @@ async function startServer() {
             // ao vivo (só leitura recente; sem ela o relé fica "sem leitura" e nada se afirma).
             controller: (slug) => {
               const rule = getControllerRule(slug)?.rule;
-              if (!rule) return null;
+              // Sem bombas na regra (Piscinão: a guarda só tem os poços): os alertas seguem como antes, sem a
+              // visão do controlador, que é toda montada sobre o piso e o relé das bombas.
+              if (!rule || !rule.pumps) return null;
               const w = getRelayLive(slug);
               const fresh = !!w && w.ok && Date.now() - w.readAt.getTime() < 60_000;
               const di = redeAuxInput(slug);

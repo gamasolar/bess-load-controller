@@ -52,8 +52,7 @@ export function SitesTab() {
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Gerenciamento de sites BESS. Desativar um site oculta o card do dashboard e
-        pausa todas as chamadas FusionSolar/MQTT/control. Reativar é instantâneo.
+        Desativar uma planta tira ela das telas e para as leituras da nuvem e o controle do painel. Reativar é imediato.
       </p>
 
       <div className="space-y-2">
@@ -79,7 +78,6 @@ export function SitesTab() {
                     <span>BESS: {s.bessCount}× {s.bessModel} ({s.bessCapacityKwh} kWh ea.)</span>
                     <span>Bomba: {s.pumpCount}× {s.pumpPowerCv} CV</span>
                     <span>FusionSolar: {s.fusionsolarPlantCode ? `✓ ${s.fusionsolarPlantCode}` : "—"}</span>
-                    <span>MQTT: {s.mqttTopic || "—"}</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -201,7 +199,7 @@ function EditSiteDialog({ site, onClose }: { site: Site; onClose: () => void }) 
             <p className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Integrações</p>
             <div className="grid grid-cols-1 gap-3">
               <div>
-                <Label htmlFor="mqttTopic">MQTT Topic (Automação)</Label>
+                <Label htmlFor="mqttTopic">Endereço da automação antiga (aposentada)</Label>
                 <Input id="mqttTopic" value={form.mqttTopic} placeholder="bess/barragem/pump" onChange={(e) => setForm({ ...form, mqttTopic: e.target.value })} className="mt-1 font-mono text-xs" />
               </div>
               <div>

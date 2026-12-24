@@ -17,6 +17,7 @@ import type { AppRouter } from "../../../../server/routers";
 import { trpc } from "@/lib/trpc";
 import { useVivo } from "@/lib/vivo";
 import { releFresco, releVia } from "@/lib/rele";
+import { agruparTentativas, textoTentativa } from "@/lib/acoes";
 import { useAuth } from "@/_core/hooks/useAuth";
 import PumpHours from "./PumpHours";
 import { Barra, useFundo, useNav } from "./e-tela";
@@ -76,7 +77,8 @@ function Controle({ slug }: { slug: string }) {
   const s = trpc.bess.getSiteStatus.useQuery({ slug }, { refetchInterval: 30_000 }).data;
   const ruleQ = useControllerRule(slug).data;
   const wave = useVivo(trpc.bess.liveWaveshare.useQuery({ slug }, { refetchInterval: 10_000, retry: false }));
-  const actions = trpc.bess.getActions.useQuery({ slug, limit: 30 }, { refetchInterval: 60_000 }).data ?? [];
+  // 300: as tentativas sem efeito do controle antigo vêm às centenas por dia e são agrupadas numa linha.
+  const actions = trpc.bess.getActions.useQuery({ slug, limit: 300 }, { refetchInterval: 60_000 }).data ?? [];
   const ctlActs = useControllerActions(slug, 2, ruleQ != null).data;
   const refresh = () => { utils.bess.getSiteStatus.invalidate({ slug }); utils.bess.getActions.invalidate({ slug }); };
   const save = trpc.bess.updateConfigV2.useMutation({
@@ -108,10 +110,13 @@ function Controle({ slug }: { slug: string }) {
   const mode = cfg!.controlMode;
   const ctlMode = ruleQ && !ruleIsStale(ruleQ) ? ruleQ.rule?.mode ?? null : null;
   const log = [
-    ...actions.map((a) => ({
-      key: `p-${a.id}`, at: new Date(a.timestamp).getTime(), what: ACT[a.action] ?? a.action, soc: a.socAtTime ?? null,
-      who: a.userName ?? SRC[a.source] ?? a.source, note: null as string | null,
-    })),
+    ...agruparTentativas(actions).map((a) => {
+      const t = textoTentativa(a, "a bomba");
+      return {
+        key: `p-${a.id}`, at: new Date(a.timestamp).getTime(), what: t ? t.what : ACT[a.action] ?? a.action, soc: a.socAtTime ?? null,
+        who: a.userName ?? SRC[a.source] ?? a.source, note: t ? t.note : null as string | null,
+      };
+    }),
     ...ctlHistItems(slug, ctlActs),
   ].sort((x, y) => y.at - x.at).slice(0, 30);
   const hasWave = !!wave;
@@ -192,7 +197,7 @@ function Controle({ slug }: { slug: string }) {
               <h2 id="cx-mode" className="d">Modo de operação</h2>
               <p className="cx-sub">
                 {ruleQ
-                  ? (ctlMode === "manual" ? "Bombas fora do automático: o controlador da planta não liga as bombas." : ctlMode === "auto" ? "Automático: o controlador da planta segue a regra dele." : "Modo do controlador sem leitura.")
+                  ? (ctlMode === "manual" ? (ruleQ?.rule && !ruleQ.rule.pumps ? "Poços no modo manual: o controlador deixa a rede dos poços rodar a qualquer hora, até o limite do manual." : "Bombas fora do automático: o controlador da planta não liga as bombas.") : ctlMode === "auto" ? "Automático: o controlador da planta segue a regra dele." : "Modo do controlador sem leitura.")
                   : mode === "AUTO" ? "Automático: o sistema segue os limites de carga." : "Manual: o sistema não liga nem desliga pela faixa. A proteção da bateria continua valendo."}
               </p>
             </div>
@@ -586,10 +591,18 @@ function PlantEquip({ slug, current }: { slug: string; current: boolean }) {
 
   const w = useVivo(wave);
   const wFresh = releFresco(w);
-  rows.push(wave.isLoading ? { name: "Controlador da bomba (relé)", via: "pela rede da usina", state: "conferindo…", tone: "off" }
-    : !w ? { name: "Controlador da bomba (relé)", via: "pela rede da usina", state: "sem supervisão no sistema", tone: "off" }
-    : { name: "Controlador da bomba (relé)", via: releVia(w), state: wFresh ? "respondendo" : "sem resposta", tone: wFresh ? "ok" : "warn",
-        extra: wFresh ? `saída 1 ${w.pumpRelayClosed ? "fechada" : "aberta"}${w.contactorConfirmed == null ? ", sem retorno do contator" : w.contactorConfirmed ? ", contator confirmou" : ", contator não confirmou"}` : undefined });
+  // Por carga: bombas (relé 1, quando a planta tem bombas no relé) e rede dos poços (quando informada).
+  const temBombas = !!w && (w.source !== "controlador" || w.contactorConfirmed != null);
+  const k = (v: boolean | null | undefined) => (v == null ? "sem retorno" : v ? "fechado" : "aberto");
+  const partes = !w || !wFresh ? [] : [
+    ...(temBombas ? [`bombas: relé ${w.pumpRelayClosed ? "fechado" : "aberto"}, contator ${k(w.contactorConfirmed)}`] : []),
+    ...(w.rede ? [`poços: relé ${w.relays?.[w.rede.input - 1] ? "fechado" : "aberto"}, contator ${k(w.rede.closed)}`] : []),
+  ];
+  const NOME_RELE = "Controlador das cargas (relé)";
+  rows.push(wave.isLoading ? { name: NOME_RELE, via: "pela rede da usina", state: "conferindo…", tone: "off" }
+    : !w ? { name: NOME_RELE, via: "pela rede da usina", state: "sem supervisão no sistema", tone: "off" }
+    : { name: NOME_RELE, via: releVia(w), state: wFresh ? "respondendo" : "sem resposta", tone: wFresh ? "ok" : "warn",
+        extra: partes.length ? partes.join("; ") : undefined });
 
   const [camOk, setCamOk] = useState<Record<number, boolean>>({});
   const onCam = (id: number, ok: boolean) => setCamOk((m) => (m[id] === ok ? m : { ...m, [id]: ok }));
@@ -717,8 +730,9 @@ function Manuais() {
                   {items.map((m) => (
                     <li key={m.id}>
                       <a href={`/api/manuals/${m.id}/file`} target="_blank" rel="noopener noreferrer">
-                        <b>{m.title}</b>
-                        <small>{[m.model, m.issue, m.pages ? `${m.pages} pág.` : null].filter(Boolean).join(" · ")}</small>
+                        {/* Convenção: a marca e o modelo do equipamento de automação não aparecem na tela. */}
+                        <b>{kind === "relay" ? "Manual do controlador de relé (automação)" : m.title}</b>
+                        <small>{[kind === "relay" ? null : m.model, m.issue, m.pages ? `${m.pages} pág.` : null].filter(Boolean).join(" · ") || "PDF"}</small>
                       </a>
                     </li>
                   ))}

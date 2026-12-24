@@ -24,10 +24,17 @@ const ago = (ms: number | null) => (ms == null ? "" : ms < 90_000 ? "há 1 min" 
 const hhmm = (d: Date | string | null) => (d ? new Date(d).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "—");
 
 /** Frase curta para cabeçalhos ("quem comanda"). */
+/** "das 07:00 às 19:00", ou "o dia todo" para 00:00–24:00. */
+export const janela = (from: string, to: string) => (from === "00:00" && to === "24:00" ? "o dia todo" : `das ${from} às ${to}`);
+
 export function ruleSentence(r: Rule): string {
-  const w = r.wells ? ` Poços ligam com ${pct(r.wells.on)} e param em ${pct(r.wells.off)}, das ${r.wells.from} às ${r.wells.to}.` : "";
+  const w = r.wells ? ` Poços ligam com ${pct(r.wells.on)} e param em ${pct(r.wells.off)}, ${janela(r.wells.from, r.wells.to)}.` : "";
+  if (!r.pumps) {
+    if (r.mode === "manual" && r.wells) return `Poços no modo manual: rodam a qualquer hora e param em ${pct(r.wells.offManual)}.`;
+    return `Controlador da usina:${w}`;
+  }
   if (r.mode === "manual") return `Bombas fora do automático: o controlador não liga as bombas.${r.wells ? ` Poços a qualquer hora, param em ${pct(r.wells.offManual)}.` : ""}`;
-  return `Controlador da usina: bombas ligam com ${pct(r.pumps.on)} e param em ${pct(r.pumps.off)}, das ${r.pumps.from} às ${r.pumps.to}.${w}`;
+  return `Controlador da usina: bombas ligam com ${pct(r.pumps.on)} e param em ${pct(r.pumps.off)}, ${janela(r.pumps.from, r.pumps.to)}.${w}`;
 }
 
 export function ruleIsStale(q: RuleQuery): boolean {
@@ -41,11 +48,15 @@ export function ControllerRuleCard({ slug, q, soc, kind }: { slug: string; q: Ru
   const Title = kind === "cx" ? "h2" : "h3";
 
   const rows: Array<[string, string]> = !r ? [] : [
-    ["Bombas", `ligam com ${pct(r.pumps.on)}, param em ${pct(r.pumps.off)}, das ${r.pumps.from} às ${r.pumps.to}; pelo menos ${r.pumps.minGapMin} min entre manobras`],
-    ...(r.wells ? [["Poços", `ligam com ${pct(r.wells.on)}, param em ${pct(r.wells.off)}, das ${r.wells.from} às ${r.wells.to}; até ${r.wells.maxStarts} partidas por dia`] as [string, string]] : []),
-    ["Bombas fora do automático", r.wells ? `o controlador não liga as bombas; os poços podem rodar a qualquer hora e param em ${pct(r.wells.offManual)}` : "o controlador não liga as bombas"],
-    ["Modo agora", r.mode === "manual" ? "bombas fora do automático" : r.mode === "auto" ? "automático" : "sem leitura"],
+    ...(r.pumps ? [["Bombas", `ligam com ${pct(r.pumps.on)}, param em ${pct(r.pumps.off)}, ${janela(r.pumps.from, r.pumps.to)}; pelo menos ${r.pumps.minGapMin} min entre manobras`] as [string, string]] : []),
+    ...(r.wells ? [["Poços", `ligam com ${pct(r.wells.on)}, param em ${pct(r.wells.off)}, ${janela(r.wells.from, r.wells.to)}; pelo menos ${r.wells.minGapMin} min entre manobras e até ${r.wells.maxStarts} partidas por dia`] as [string, string]] : []),
+    r.pumps
+      ? ["Bombas fora do automático", r.wells ? `o controlador não liga as bombas; os poços podem rodar a qualquer hora e param em ${pct(r.wells.offManual)}` : "o controlador não liga as bombas"]
+      : ["Poços no modo manual", r.wells ? `rodam a qualquer hora e param em ${pct(r.wells.offManual)}` : "sem regra"],
+    ["Modo agora", r.mode === "manual" ? (r.pumps ? "bombas fora do automático" : "poços no modo manual") : r.mode === "auto" ? "automático" : "sem leitura"],
   ];
+  // Faixa da bateria: a da carga principal da regra (bombas; no Piscinão, os poços).
+  const main = r ? (r.pumps ? { ...r.pumps, nome: "bombas" } : r.wells ? { ...r.wells, nome: "poços" } : null) : null;
 
   return (
     <section className={kind === "cx" ? "cx-card" : "pc-card"} aria-labelledby="regra-ctl">
@@ -58,11 +69,11 @@ export function ControllerRuleCard({ slug, q, soc, kind }: { slug: string; q: Ru
         </div>
       </header>
       {!r && <p {...warn}>Sem leitura da regra do controlador ({q.err ?? "sem resposta"}). A tela não mostra outra regra no lugar.</p>}
-      {r && kind === "cx" && (
-        <div className="cx-bar" role="img" aria-label={`Carga ${soc == null ? "sem leitura" : pct(soc)}, bombas param em ${pct(r.pumps.off)} e ligam em ${pct(r.pumps.on)}`}>
+      {main && kind === "cx" && (
+        <div className="cx-bar" role="img" aria-label={`Carga ${soc == null ? "sem leitura" : pct(soc)}, ${main.nome} param em ${pct(main.off)} e ligam em ${pct(main.on)}`}>
           <i style={{ width: `${Math.max(0, Math.min(100, soc ?? 0))}%` }} />
-          <span data-k="off" data-label={`bombas param ${pct(r.pumps.off)}`} style={{ left: `${r.pumps.off}%` }} />
-          <span data-k="on" data-label={`bombas ligam ${pct(r.pumps.on)}`} style={{ left: `${r.pumps.on}%` }} />
+          <span data-k="off" data-label={`${main.nome} param ${pct(main.off)}`} style={{ left: `${main.off}%` }} />
+          <span data-k="on" data-label={`${main.nome} ligam ${pct(main.on)}`} style={{ left: `${main.on}%` }} />
         </div>
       )}
       {r && (
@@ -107,9 +118,11 @@ export function useControllerNext(slug: string): { q: RuleQuery | null | undefin
   const relay = (ch: number) => (waveFresh ? wave!.relays?.[ch] ?? null : null);
   const loadKw = sl && sl.ok && sl.ageMs < SL_FRESH_MS && typeof sl.loadKw === "number" ? sl.loadKw : null;
   const pumpsContactor = waveFresh ? wave!.contactorConfirmed ?? (loadKw != null ? loadKw >= PUMP_ON_KW : null) : null;
+  // Relé de cada carga: bombas no relé 1; poços no relé da entrada do contator deles (Barragem 2, Piscinão 1).
+  const wellsCh = wave?.rede ? wave.rede.input - 1 : null;
   const panel = {
-    pumps: pumpsContactor === true && relay(0) === false,
-    wells: waveFresh && wave!.rede?.closed === true && relay(1) === false,
+    pumps: !!q.rule.pumps && pumpsContactor === true && relay(0) === false,
+    wells: waveFresh && wellsCh != null && wave!.rede?.closed === true && relay(wellsCh) === false,
   };
   return { q, items: controllerNext(q.rule, { now: new Date(now), batteryKw: kw, kwhPerPct: kwhPerPctFor(slug), panel }) };
 }

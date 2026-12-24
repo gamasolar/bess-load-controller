@@ -12,7 +12,8 @@
 export interface NextRule {
   running: boolean;
   mode: "auto" | "manual" | null;
-  pumps: { on: number; off: number; from: string; to: string; minGapMin: number };
+  /** null = a guarda desta planta não controla bombas (Piscinão: só a rede dos poços). */
+  pumps: { on: number; off: number; from: string; to: string; minGapMin: number } | null;
   wells: { on: number; off: number; from: string; to: string; minGapMin: number; maxStarts: number; offManual: number } | null;
   state: {
     pumps: "ON" | "OFF" | null; wells: "ON" | "OFF" | null; soc: number | null;
@@ -146,17 +147,21 @@ function byPanel(name: { art: string; g: string; noun: string }, soc: number | n
 }
 
 export function controllerNext(r: NextRule, inp: NextInput): NextAction[] {
+  // Piso de cada carga ligada no quadro: o dela (antes os poços usavam o das bombas).
+  const wellsFloor = r.wells ? (r.mode === "manual" ? r.wells.offManual : r.wells.off) : null;
   if (!r.running) {
-    const out: NextAction[] = [{ key: "pumps", label: "Controlador", state: null, tone: "warn",
+    const out: NextAction[] = [{ key: r.pumps ? "pumps" : "wells", label: "Controlador", state: null, tone: "warn",
       text: "O programa de controle no Pi está parado: nenhuma carga liga até ele voltar." }];
-    if (inp.panel?.pumps) out.push({ key: "pumps", label: "Bombas", state: "ON", ...byPanel(PUMPS, r.state.soc, r.pumps.off, inp) });
-    if (inp.panel?.wells) out.push({ key: "wells", label: "Poços", state: "ON", ...byPanel(WELLS, r.state.soc, r.pumps.off, inp) });
+    if (inp.panel?.pumps && r.pumps) out.push({ key: "pumps", label: "Bombas", state: "ON", ...byPanel(PUMPS, r.state.soc, r.pumps.off, inp) });
+    if (inp.panel?.wells && wellsFloor != null) out.push({ key: "wells", label: "Poços", state: "ON", ...byPanel(WELLS, r.state.soc, wellsFloor, inp) });
     return out;
   }
   const soc = r.state.soc;
   const out: NextAction[] = [];
 
-  if (inp.panel?.pumps) {
+  if (!r.pumps) {
+    // Planta sem bombas na guarda: só a rede dos poços (abaixo).
+  } else if (inp.panel?.pumps) {
     out.push({ key: "pumps", label: "Bombas", state: "ON", ...byPanel(PUMPS, soc, r.pumps.off, inp) });
   } else if (r.mode === "manual") {
     out.push({ key: "pumps", label: "Bombas", state: r.state.pumps, tone: "warn",
@@ -174,7 +179,7 @@ export function controllerNext(r: NextRule, inp: NextInput): NextAction[] {
       ? { on: r.wells.on, off: r.wells.offManual, from: "00:00", to: "24:00", minGapMin: r.wells.minGapMin, maxStarts: r.wells.maxStarts }
       : { ...r.wells };
     out.push({ key: "wells", label: "Poços", state: inp.panel?.wells ? "ON" : r.state.wells,
-      ...(inp.panel?.wells ? byPanel(WELLS, soc, r.pumps.off, inp)
+      ...(inp.panel?.wells ? byPanel(WELLS, soc, wellsFloor!, inp)
         : r.mode == null
         ? { text: "Modo do controlador sem leitura.", tone: "warn" as const }
         : explain(WELLS, w, r.state.wells, soc, r.state.wellsLastChangeAt, r.state.wellsStartsToday, inp)) });
