@@ -141,9 +141,10 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
     const peaks = series.map((p) => p.pv).filter((x): x is number => x != null);
 
     const waveOk = releFresco(wave);
-    const relay = !wave ? null : !waveOk ? "sem leitura" : wave.pumpRelayClosed ? "fechado" : "aberto";
+    const relay = !cfg.bomba.sys || !wave ? null : !waveOk ? "sem leitura" : wave.pumpRelayClosed ? "fechado" : "aberto";
     // Retorno do contator das bombas: o servidor só manda true/false quando a entrada está declarada como cabeada.
-    const k1: Contator = !wave || wave.contactorConfirmed == null ? null : !waveOk ? "sem leitura" : wave.contactorConfirmed ? "fechado" : "aberto";
+    // Só a carga acionada pelo controlador tem relé e retorno (no Piscinão, a bomba de 100 CV não tem).
+    const k1: Contator = !cfg.bomba.sys || !wave || wave.contactorConfirmed == null ? null : !waveOk ? "sem leitura" : wave.contactorConfirmed ? "fechado" : "aberto";
     const wr = wave?.rede;
     const redeK: Contator = !wr ? null : !waveOk || wr.closed == null ? "sem leitura" : wr.closed ? "fechado" : "aberto";
 
@@ -152,6 +153,10 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
     // null = sem como saber (sem retorno e sem leitura do consumo): a tela não chama isso de "desligada".
     const aOn = k1 === "fechado" ? true : k1 === "aberto" ? false : load != null ? on.a(load) : null;
     const bOn = redeK === "fechado" ? true : redeK === "aberto" ? false : on.b && load != null ? on.b(load) : null;
+    // Contator fechado sem o consumo da carga: algo no quadro impede a partida (proteção, boia, chave).
+    // Só dá para afirmar quando a outra carga não está ligada (o consumo é o total da planta).
+    const aSem = aOn === true && k1 === "fechado" && load != null && !on.a(load) && bOn !== true;
+    const bSem = bOn === true && redeK === "fechado" && load != null && !!on.b && !on.b(load) && aOn !== true;
     // O consumo medido é o total da planta: só vira número de uma carga quando ela é a única ligada.
     const aKw = aOn === true && bOn !== true ? load : null;
     const bKw = bOn === true && aOn === false && on.b ? load : null;
@@ -193,8 +198,9 @@ export function usePlantE(slug: Slug): PlantData | null | undefined {
         name: cfg.bomba.name, many: plural,
         cv: cfg.bomba.sys ? `${plural ? pumpCount + " × " : ""}${status.site.pumpPowerCv ?? 30} CV` : "100 CV",
         sys: cfg.bomba.sys, on: aOn, kw: aKw, relay: cfg.bomba.sys ? relay : null, contactor: cfg.bomba.sys ? k1 : null,
+        semConsumo: aSem,
       },
-      rede: { name: cfg.rede.name, desc: cfg.rede.desc, on: bOn, kw: bKw, k: cfg.rede.k, contactor: redeK },
+      rede: { name: cfg.rede.name, desc: cfg.rede.desc, on: bOn, kw: bKw, k: cfg.rede.k, contactor: redeK, semConsumo: bSem },
       loggerOk: fresh,
       alarmCount: alarms.length,
       alarmText: alarmText.length > 140 ? alarmText.slice(0, 139) + "…" : alarmText,
