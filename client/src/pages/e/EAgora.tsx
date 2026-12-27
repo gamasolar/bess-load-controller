@@ -10,7 +10,7 @@
 import { useEffect, useMemo } from "react";
 import DcView from "./DcView";
 import { buildE, type Vista } from "./e-vals";
-import { Aviso, Barra, useFundo, useNav } from "./e-tela";
+import { Aviso, Barra, Esqueleto, useFundo, useNav } from "./e-tela";
 import { usePlantE, type Slug } from "./usePlantE";
 import fotoSrc from "./e-foto.dc.html?raw";
 import esquemaSrc from "./e-esquema.dc.html?raw";
@@ -33,7 +33,7 @@ export default function EAgora({ slug, vista }: { slug: Slug; vista: Vista }) {
       <>
         <Barra slug={slug} secao="agora" nav={nav} vivo={vals ? { hora: String(vals.hora), cor: String(vals.seloCor) } : undefined} />
         {data === null ? <Aviso escuro={nav.escuro} curto>Planta não encontrada.</Aviso>
-          : !vals ? <Aviso escuro={nav.escuro} curto>Lendo a planta…</Aviso>
+          : !vals ? <Esqueleto escuro={nav.escuro} />
           : <DcView source={vista === "esquema" ? celEsquemaSrc : celFotoSrc} vals={vals} />}
       </>
     );

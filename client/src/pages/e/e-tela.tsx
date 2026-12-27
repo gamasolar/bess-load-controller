@@ -65,7 +65,14 @@ export function useNav(): { nav: Nav; janela: ReturnType<typeof useJanela> } {
   const janela = useJanela();
   const [escuro, setEscuro] = useTema(janela.celular);
   const plants = usePlants();
-  const nav = useMemo<Nav>(() => ({ escuro, setEscuro, go: (path) => navigate(path), plants }), [escuro, setEscuro, navigate, plants]);
+  // Trocar de tela começa no topo (antes a tela nova abria na altura em que a anterior estava rolada).
+  // Tocar na seção em que já se está volta ao topo dela.
+  const go = useCallback((path: string) => {
+    const mesma = path === window.location.pathname;
+    if (!mesma) navigate(path);
+    window.scrollTo({ top: 0, behavior: mesma ? "smooth" : "auto" });
+  }, [navigate]);
+  const nav = useMemo<Nav>(() => ({ escuro, setEscuro, go, plants }), [escuro, setEscuro, go, plants]);
   return { nav, janela };
 }
 
@@ -111,8 +118,8 @@ function Rodape({ itens, escuro }: { itens: Array<Record<string, unknown>>; escu
   return (
     <nav aria-label="Seções" className={`e-rodape${escuro ? " dk" : ""}`}>
       {itens.map((m) => (
-        <a key={String(m.id)} href={String(m.href)} onClick={(ev) => (m.go as (ev: Event) => void)(ev.nativeEvent)} aria-current={m.cur === "page" ? "page" : undefined} aria-label={String(m.nome)}>
-          <i aria-hidden="true"><svg viewBox="0 0 24 24">{ICONE[m.id as SecaoMenu]}</svg></i>
+        <a key={String(m.id)} href={String(m.href)} onClick={(ev) => (m.go as (ev: Event) => void)(ev.nativeEvent)} aria-current={m.cur === "page" ? "page" : undefined} aria-label={m.aviso ? `${String(m.nome)}, com alarme ativo` : String(m.nome)}>
+          <i aria-hidden="true" data-aviso={m.aviso ? "true" : undefined}><svg viewBox="0 0 24 24">{ICONE[m.id as SecaoMenu]}</svg></i>
           <span aria-hidden="true">{String(m.curto)}</span>
         </a>
       ))}
@@ -135,6 +142,18 @@ export function Barra({ slug, secao, nav, vivo }: { slug: string; secao: Secao; 
       <DcView source={celTopoSrc} vals={vals} />
       <Rodape itens={vals.menu as Array<Record<string, unknown>>} escuro={nav.escuro} />
     </>
+  );
+}
+
+/** Enquanto a primeira leitura da planta não chega, no celular: a forma da tela, em cinza, no lugar de uma frase solta. */
+export function Esqueleto({ escuro }: { escuro: boolean }) {
+  return (
+    <div className={`e-esq${escuro ? " dk" : ""}`} role="status" aria-label="Lendo a planta">
+      <div className="ft" />
+      <div className="l1" /><div className="l2" />
+      <div className="an"><i /><i /><i /></div>
+      <div className="bl" /><div className="bl" />
+    </div>
   );
 }
 

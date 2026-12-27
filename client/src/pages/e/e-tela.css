@@ -4,12 +4,16 @@
  */
 .e-rodape{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));
   padding:6px max(4px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-left,0px));
-  background:#FFFFFF;border-top:1px solid #DCDADB;font-family:Inter,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
-.e-rodape.dk{background:#232122;border-top-color:#3A3738}
+  background:rgba(255,255,255,.9);-webkit-backdrop-filter:saturate(1.4) blur(14px);backdrop-filter:saturate(1.4) blur(14px);border-top:1px solid rgba(37,35,36,.1);font-family:Inter,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+.e-rodape.dk{background:rgba(35,33,34,.88);border-top-color:rgba(255,255,255,.1)}
 .e-rodape a{min-width:0;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:12px;
   color:#4A4748;text-decoration:none;font-size:12px;line-height:15px;font-weight:500;white-space:nowrap;-webkit-tap-highlight-color:transparent}
 .e-rodape.dk a{color:#CFCCCD}
-.e-rodape a>i{width:48px;max-width:100%;height:28px;border-radius:14px;display:flex;align-items:center;justify-content:center}
+.e-rodape a>i{position:relative;width:48px;max-width:100%;height:28px;border-radius:14px;display:flex;align-items:center;justify-content:center;transition:background-color .15s ease}
+/* Ponto de alarme ativo, no item em que os alarmes ficam. */
+.e-rodape a>i[data-aviso]::after{content:"";position:absolute;top:1px;right:9px;width:9px;height:9px;border-radius:50%;background:#F4A433;border:2px solid #FFFFFF}
+.e-rodape.dk a>i[data-aviso]::after{border-color:#232122}
+.e-rodape a[aria-current="page"]>i[data-aviso]::after{background:#B5390B;border-color:#F4A433}
 .e-rodape a svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .e-rodape a[aria-current="page"]{color:#252324;font-weight:700}
 .e-rodape.dk a[aria-current="page"]{color:#FFFFFF}
@@ -19,3 +23,17 @@
 .e-rodape.dk a:focus-visible{outline-color:#F4A433}
 /* Aparelho estreito: seis nomes na largura da tela pedem letra um ponto menor. */
 @media (max-width:379px){.e-rodape a{font-size:11px;line-height:14px}}
+
+/* Esqueleto da tela Agora no celular, enquanto a primeira leitura não chega (Esqueleto em e-tela.tsx). */
+.e-esq{--b:#E6E4E5;--c:#F3F2F2;max-width:520px;margin:0 auto;box-sizing:border-box;padding:12px 16px 16px;display:flex;flex-direction:column;gap:14px}
+.e-esq.dk{--b:#2B292A;--c:#333031}
+.e-esq>div,.e-esq .an i{border-radius:20px;background:linear-gradient(100deg,var(--b) 40%,var(--c) 50%,var(--b) 60%) 0 0/300% 100%;animation:e-brilho 1.4s linear infinite}
+.e-esq .ft{aspect-ratio:4/3}
+.e-esq .l1{height:22px;width:86%;border-radius:8px}
+.e-esq .l2{height:22px;width:58%;border-radius:8px;margin-top:-6px}
+.e-esq .an{display:flex;justify-content:space-between;align-items:center;background:none;animation:none;padding:6px 4px}
+.e-esq .an i{width:64px;height:64px;border-radius:50%}
+.e-esq .an i:nth-child(2){width:84px;height:84px}
+.e-esq .bl{height:132px}
+@keyframes e-brilho{to{background-position-x:-300%}}
+@media (prefers-reduced-motion:reduce){.e-esq>div,.e-esq .an i{animation:none}}

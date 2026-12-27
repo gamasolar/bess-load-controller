@@ -204,10 +204,27 @@
   .cx-log li>span{grid-column:2;text-align:left}
 }
 
+/* Atalhos de tela comprida (Atalhos em EAbas.tsx): só no celular. */
+.cx-jump{display:none}
+@keyframes cx-sobe{from{opacity:0;transform:translateY(10px)}}
+
 /* Celular: mesma margem lateral do topo e da tela Agora (16 px); rótulos pequenos um ponto maiores. */
 @media (max-width:759px){
-  .cx-main{padding:12px 16px 24px}
+  .cx-main{padding:12px 16px 24px;gap:14px}
   .cx-facts dt{font-size:12px}
+  /* Cartões como os da tela Agora: no claro, sem contorno e com sombra leve; no escuro, contorno fino. */
+  .cx-card{padding:16px;border-color:transparent;box-shadow:0 1px 2px rgba(37,35,36,.05),0 8px 24px rgba(37,35,36,.06);scroll-margin-top:calc(env(safe-area-inset-top,0px) + 12px)}
+  .cx.dk .cx-card{border-color:var(--line);box-shadow:none}
+  .cx .cx-card[data-current="true"]{border-color:var(--brandedge)}
+  /* Entrada da tela, um cartão depois do outro. */
+  .cx-main>*{animation:cx-sobe .32s cubic-bezier(.2,.7,.2,1) backwards}
+  .cx-main>*:nth-child(2){animation-delay:.04s}
+  .cx-main>*:nth-child(3){animation-delay:.08s}
+  .cx-main>*:nth-child(n+4){animation-delay:.12s}
+  .cx-jump{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .cx-jump button{height:44px;border-radius:14px;background:var(--card);font-size:13px;font-weight:600;box-shadow:0 1px 2px rgba(37,35,36,.05)}
+  .cx.dk .cx-jump button{background:var(--well);box-shadow:none}
+  .cx-jump button:active{transform:scale(.97)}
   /* Barra dos limites: o rótulo preso à marca saía da tela pela esquerda e os dois se encostavam. */
   .cx-bar{margin-bottom:0}
   .cx-bar>span::after{content:none}
@@ -250,3 +267,5 @@
 .cx-entrada-marca img{height:40px;width:auto;display:block}
 .cx-entrada [data-slot="button"]{height:48px;border-radius:24px;font-size:16px;font-weight:700}
 .cx-entrada [data-slot="input"]{height:46px;border-radius:12px;font-size:16px}
+
+@media (prefers-reduced-motion:reduce){.cx-main>*{animation:none}}

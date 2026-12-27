@@ -163,7 +163,9 @@ export function buildBarra(slug: string, secao: Secao, nav: Nav, vivo?: TopoVivo
   const menu = itens.map(([id, nome, href]) => {
     const l = link(nav, href);
     // `curto` é o nome que cabe no menu de baixo do celular (seis itens na largura da tela).
-    return { id, nome, curto: id === "equipamentos" ? "Equip." : nome, href: l.href, go: l.go, cur: id === secao ? "page" : "false", on: id === secao ? "on" : "" };
+    // `aviso`: a planta tem alarme ativo; os alarmes ficam no Histórico, e o menu de baixo marca esse item.
+    const aviso = id === "historico" && !!nav.plants.find((x) => x.slug === slug)?.warn;
+    return { id, nome, curto: id === "equipamentos" ? "Equip." : nome, aviso, href: l.href, go: l.go, cur: id === secao ? "page" : "false", on: id === secao ? "on" : "" };
   });
   return {
     tema: nav.escuro ? "dk" : "", claro: !nav.escuro, escuro: nav.escuro,
@@ -177,7 +179,8 @@ export function buildBarra(slug: string, secao: Secao, nav: Nav, vivo?: TopoVivo
 // ── Foto de cada planta: marcadores e linhas de energia, em posições fixas sobre a imagem ──
 type Papel = "sol" | "bat" | "carga" | "neutro" | "verde";
 const COR: Record<Papel, string> = { sol: "#F4A433", bat: "#3CCFB4", carga: "#7DB0FF", neutro: "#CFCCCD", verde: "#5BD18B" };
-interface Pin { pos: string; papel: Papel; nome: string; vivo: boolean }
+/** k: a leitura que o marcador mostra no celular (sol, bateria, carga principal, poços). Sem k, só o nome. */
+interface Pin { pos: string; papel: Papel; nome: string; vivo: boolean; k?: "pv" | "bat" | "a" | "b" }
 /** de: o que precisa ter potência para a linha andar (a = carga principal, b = rede dos poços). */
 interface Fluxo { d: string; papel: Papel; de: "sol" | "bat" | "a" | "b" }
 interface Arte { foto: string; mini: string; alt: string; fotoPos: string; pins: Pin[]; pinsCel: Pin[]; fluxos: Fluxo[] }
@@ -196,10 +199,10 @@ const ARTE: Record<string, Arte> = {
       { pos: "left: 41%; top: 86%", papel: "carga", nome: "Poços", vivo: true },
     ],
     pinsCel: [
-      { pos: "left: 19.6%; top: 7.3%", papel: "sol", nome: "Placas", vivo: true },
-      { pos: "right: 39%; top: 25.8%; flex-direction: row-reverse", papel: "bat", nome: "Bateria", vivo: true },
-      { pos: "right: 4.5%; top: 31%; flex-direction: row-reverse", papel: "carga", nome: "Bombas", vivo: true },
-      { pos: "left: 20%; top: 83%", papel: "carga", nome: "Poços", vivo: true },
+      { pos: "left: 19.6%; top: 5.5%", papel: "sol", nome: "Placas", vivo: true, k: "pv" },
+      { pos: "right: 39%; top: 24%; flex-direction: row-reverse", papel: "bat", nome: "Bateria", vivo: true, k: "bat" },
+      { pos: "right: 4.5%; top: 29%; flex-direction: row-reverse", papel: "carga", nome: "Bombas", vivo: true, k: "a" },
+      { pos: "left: 20%; top: 80.5%", papel: "carga", nome: "Poços", vivo: true, k: "b" },
     ],
     fluxos: [
       { d: "M 400 170 Q 560 150 672 205", papel: "sol", de: "sol" },
@@ -220,9 +223,9 @@ const ARTE: Record<string, Arte> = {
     ],
     pinsCel: [
       { pos: "right: 26%; top: 40.5%; flex-direction: row-reverse", papel: "neutro", nome: "Piscinões", vivo: false },
-      { pos: "right: 70.5%; top: 41%; flex-direction: row-reverse", papel: "carga", nome: "Bomba", vivo: true },
-      { pos: "left: 37%; top: 54.5%", papel: "bat", nome: "Baterias", vivo: true },
-      { pos: "left: 32%; top: 70%", papel: "sol", nome: "Inversores", vivo: true },
+      { pos: "right: 70.5%; top: 39%; flex-direction: row-reverse", papel: "carga", nome: "Bomba", vivo: true, k: "a" },
+      { pos: "left: 37%; top: 52.5%", papel: "bat", nome: "Baterias", vivo: true, k: "bat" },
+      { pos: "left: 32%; top: 68%", papel: "sol", nome: "Inversores", vivo: true, k: "pv" },
     ],
     fluxos: [
       { d: "M 480 366 Q 420 410 362 410", papel: "sol", de: "sol" },
@@ -293,11 +296,23 @@ function cargas(d: PlantData, recente: boolean): Vals[] {
     : A.on === false ? (A.many ? "Desligadas" : "Desligada") + fonte(A.contactor, A.sys ? A.relay : null)
     : "Sem leitura do consumo";
   const aProx = !A.sys ? "Operada em campo, sem comando pelo painel." : semRegra || prox("pumps");
+  // Lista do celular: etiqueta com o estado lido, a origem da leitura embaixo e a cor da etiqueta no ícone.
+  const tom = (on: boolean | null, sem: boolean, incerto = false) => {
+    const t = !recente || on !== true || incerto ? ["var(--mudo)", "var(--ink2)"] : sem ? ["var(--avbg)", "var(--aviso)"] : ["var(--okbg)", "var(--ok)"];
+    return { chipBg: t[0], chipCor: t[1], icBg: t[0], icCor: t[1] };
+  };
+  const origem = (c: Contator, relay: string | null) => (c ? `Contator ${c}` : relay ? `Relé ${relay}` : "Pelo consumo medido");
+  const lista = (chipTxt: string, det: string) => ({ chip: recente ? chipTxt : "Sem leitura", det: recente ? det : "", temDet: recente && det !== "" });
+  const aLista = A.on === true && A.semConsumo ? lista("Sem consumo", `Contator fechado, sem consumo ${A.many ? "das bombas" : "da bomba"}`)
+    : A.on === true ? lista(A.many ? "Ligadas" : "Ligada", origem(A.contactor, A.sys ? A.relay : null))
+    : A.on === false ? lista(A.many ? "Desligadas" : "Desligada", origem(A.contactor, A.sys ? A.relay : null))
+    : lista("Sem leitura", "Sem leitura do consumo");
   const a = {
     nome: `${A.name} ${A.cv}`.trim(),
     estado: recente ? aTxt : "Sem leitura recente",
     cor: recente && A.on === true ? (A.semConsumo ? AVISO : "var(--ok)") : "var(--ink2)",
     temModo: temModo && A.sys, ...chip, botoes: A.sys, temProx: aProx !== "", prox: aProx,
+    ...aLista, ...tom(A.on, !!A.semConsumo), ehBomba: true, ehPoco: false,
   };
   const rTxt = R.on === true && R.semConsumo ? "Contator fechado, sem consumo dos poços"
     : R.on === true && R.junto ? `Contator fechado · consumo junto com ${artigo(A)}, sem como confirmar`
@@ -306,11 +321,17 @@ function cargas(d: PlantData, recente: boolean): Vals[] {
   const doCtl = (t: string) => t.replace(/^Ligad([oa])s\./, "O controlador mantém ligad$1s.");
   const rProx0 = !R.sys ? "Operada em campo, sem comando pelo painel." : semRegra || prox("wells");
   const rProx = R.on === true && (R.semConsumo || R.junto) ? doCtl(rProx0) : rProx0;
+  const rLista = R.on === true && R.semConsumo ? lista("Sem consumo", "Contator fechado, sem consumo dos poços")
+    : R.on === true && R.junto ? lista("Contator fechado", `Consumo junto com ${artigo(A)}, sem como confirmar`)
+    : R.on === true ? lista("Ligada", origem(R.contactor, null))
+    : R.on === false ? lista("Desligada", origem(R.contactor, null))
+    : lista("Sem leitura", "Sem medição própria e sem retorno do contator");
   const r = {
     nome: R.name,
     estado: recente ? rTxt : "Sem leitura recente",
     cor: recente && R.on === true && !R.junto ? (R.semConsumo ? AVISO : "var(--ok)") : "var(--ink2)",
     temModo: temModo && !!R.sys, ...chip, botoes: !!R.sys, temProx: rProx !== "", prox: rProx,
+    ...rLista, ...tom(R.on, !!R.semConsumo, !!R.junto), ehBomba: false, ehPoco: true,
   };
   return A.sys ? [a, r] : [r, a];
 }
@@ -382,7 +403,21 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav): Vals {
   const selo = batOff ? `${batNome} ${batEstado} · leitura das ${hm(d.readAt)}` : d.fresh ? `Ao vivo · leitura das ${hm(d.readAt)}` : recente ? `Leitura da nuvem das ${hm(d.readAt)}` : d.readAt ? `Sem leitura há ${idade}` : "Sem leitura";
 
   const anda: Record<Fluxo["de"], boolean> = { sol: solOn, bat: batDesc || batCarga, a: aOn, b: bOn };
-  const pin = (p: Pin) => ({ pos: p.pos, cor: COR[p.papel], nome: p.nome, cls: p.vivo && recente ? "dt" : "" });
+  // O consumo medido é o total da planta: sem número próprio da carga, a tela diz só o estado.
+  const kw = (v: number | null, on: boolean | null, many: boolean) => (v != null ? `${f(v)} kW` : on === true ? (many ? "ligadas" : "ligada") : on === false ? (many ? "desligadas" : "desligada") : "sem medição");
+  const aKw = !recente ? "sem leitura" : A.semConsumo ? "sem consumo" : kw(A.kw, A.on, A.many);
+  const bKw = !recente ? "sem leitura" : R.semConsumo ? "sem consumo" : R.junto && R.on === true ? "contator fechado" : R.kw != null ? `${f(R.kw)} kW` : R.on === true ? "ligados" : R.on === false ? "desligados" : "sem medição";
+  // Marcador no celular: o nome e, só com leitura recente e estado conhecido, o valor lido.
+  const pinVal = (k: Pin["k"]): string =>
+    !recente || !k ? ""
+    : k === "pv" ? (pv == null ? "" : `${f(pv, 0)} kW`)
+    : k === "bat" ? (soc == null ? "" : `${Math.round(soc)}%`)
+    : k === "a" ? (A.on == null ? "" : !A.semConsumo && A.kw != null ? `${f(A.kw, 0)} kW` : aKw)
+    : R.on == null ? "" : !R.semConsumo && !R.junto && R.kw != null ? `${f(R.kw, 0)} kW` : bKw;
+  const pin = (p: Pin) => {
+    const val = pinVal(p.k);
+    return { pos: p.pos, cor: COR[p.papel], nome: p.nome, cls: p.vivo && recente ? "dt" : "", val, temVal: val !== "", tagCls: val !== "" ? "tag" : "tag so", aria: `${p.nome}${val ? `: ${val}` : ""}. Abrir o esquema elétrico` };
+  };
 
   // Mostradores: só linhas com valor lido.
   const pico = Math.max(d.peakKw ?? 0, pv ?? 0);
@@ -427,8 +462,24 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav): Vals {
 
   const { slots, pico: picoDia } = dia(d);
   const kaNome = A.sys ? "K1" : "Chave";
-  // O consumo medido é o total da planta: sem número próprio da carga, a tela diz só o estado.
-  const kw = (v: number | null, on: boolean | null, many: boolean) => (v != null ? `${f(v)} kW` : on === true ? (many ? "ligadas" : "ligada") : on === false ? (many ? "desligadas" : "desligada") : "sem medição");
+  const placasSub = pv == null ? "sem leitura" : solOn ? "gerando" : "sem geração";
+  // Energia agora (celular): três anéis e o caminho da energia. O caminho só anda com potência lida:
+  // sol para a bateria (carregando), bateria para o consumo (descarregando) e, por cima, sol para o consumo.
+  const fx = {
+    aria: `Energia agora. Sol: ${pv == null ? "sem leitura" : `${f(pv)} quilowatts`}. ${batNome}: ${soc == null ? "sem leitura" : `${Math.round(soc)} por cento`}${bat == null ? "" : `, ${batEstado}`}. Consumo: ${load == null ? "sem leitura" : `${f(load)} quilowatts`}.`,
+    arcoCls: solOn && (doSol ?? 0) > 0.5 ? "on" : "",
+    l1Cls: solOn && batCarga && !batOff ? "on" : "",
+    l2Cls: batDesc && !batOff ? "on" : "",
+    sol: { v: pv == null ? "–" : f(pv, 0), u: pv == null ? "" : "kW", cor: pv == null ? "var(--ink3)" : "var(--sol)", anel: inversores.anel, sub: placasSub },
+    bat: {
+      nome: batNome, v: soc == null ? "–" : String(Math.round(soc)), u: soc == null ? "" : "%",
+      cor: soc == null || batOff ? "var(--ink3)" : "var(--bat)",
+      anel: soc == null ? "var(--track)" : `conic-gradient(${batOff ? "var(--ink3)" : "var(--fbat)"} ${pct(soc)}, var(--track) 0)`,
+      sub: batEstado, sub2: bat != null && (batCarga || batDesc) && !batOff ? `${f(Math.abs(bat))} kW` : "",
+    },
+    carga: { v: load == null ? "–" : f(load, 0), u: load == null ? "" : "kW", cor: load == null ? "var(--ink3)" : "var(--carga)", anel: consumo.anel, sub: load == null ? "sem leitura" : "total" },
+  };
+  const manual = d.mode === "MANUAL";
 
   return {
     ...buildBarra(d.slug, "agora", nav),
@@ -448,11 +499,8 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav): Vals {
       ? `Só leitura. Quem liga e desliga ${A.sys ? "hoje" : "a rede dos poços"} é o controlador da usina; o comando pelo painel entra na próxima fase.${A.sys ? "" : ` ${A.name} é operada em campo.`}`
       : "Só leitura. Nesta planta as cargas são ligadas em campo.",
     mostradores: [inversores, bateria, consumo], soBateria: [bateria],
-    kpis: [
-      { r: "Inversores", v: pv == null ? "–" : f(pv, 0), u: "kW", cor: "var(--sol)" },
-      { r: batNome, v: soc == null ? "–" : String(Math.round(soc)), u: "%", cor: "var(--bat)" },
-      { r: "Consumo", v: load == null ? "–" : f(load, 0), u: "kW", cor: "var(--carga)" },
-    ],
+    fx,
+    temModoGeral: temRegra, modo: manual ? "Manual" : "Automático", modoBg: manual ? AVISO : "var(--track)", modoCor: manual ? "#252324" : "var(--ink2)",
     slots,
     diaLado: `média a cada 30 min · ${d.fresh ? "leitura direta" : "nuvem"}`,
     diaSolRot: picoDia > 0 ? `Sol, até ${f(picoDia, 0)} kW` : "Sol",
@@ -463,7 +511,7 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav): Vals {
     // Esquema unifilar
     esqAria: `Esquema elétrico unifilar: ${d.name}`, esqTitulo: `Unifilar: ${d.name}`,
     solOn, batDesc, batCarga, aOn, bOn,
-    placasSub: pv == null ? "sem leitura" : solOn ? "gerando" : "sem geração",
+    placasSub,
     invKw: pv == null ? "–" : `${f(pv, pv >= 100 ? 0 : 1)} kW`,
     invN: d.invs.length ? `${d.invs.length} ${d.invs.length === 1 ? "unidade" : "unidades"}` : "inversores",
     busV: d.busV == null || !recente ? "– V" : `${f(d.busV, 0)} V`,
@@ -478,8 +526,9 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav): Vals {
     regraTxt,
     kaNome, kaEstado: !A.sys ? "em campo" : A.contactor ?? A.relay ?? "sem retorno", kaCor: A.sys && (A.contactor ?? A.relay) === "fechado" ? OK : MUDO,
     kbNome: R.k, kbEstado: R.contactor ?? "sem retorno", kbCor: R.contactor === "fechado" ? OK : MUDO,
-    aNome: A.name, aKw: !recente ? "sem leitura" : A.semConsumo ? "sem consumo" : kw(A.kw, A.on, A.many), aSub: A.cv,
-    bNome: "Poços", bKw: !recente ? "sem leitura" : R.semConsumo ? "sem consumo" : R.junto && R.on === true ? "contator fechado" : R.kw != null ? `${f(R.kw)} kW` : R.on === true ? "ligados" : R.on === false ? "desligados" : "sem medição", bSub: R.desc,
+    // No esquema do celular, número fica grande numa linha; estado em texto fica menor e pode quebrar.
+    aNome: A.name, aKw, aKwCls: /\d/.test(aKw) ? "vn" : "vt", aSub: A.cv,
+    bNome: "Poços", bKw, bKwCls: /\d/.test(bKw) ? "vn" : "vt", bSub: R.desc,
     loggerSub: d.loggerOk ? `lê inversores e bateria · última leitura ${hm(d.readAt)}` : "sem leitura direta agora · valores da nuvem",
     releSub: A.sys && A.relay != null ? `aciona ${kaNome} · relé ${A.relay}${A.contactor ? ` · contator ${A.contactor}` : ""}`
       : !A.sys && R.sys ? `aciona ${R.k} (rede dos poços) · contator ${R.contactor ?? "sem retorno"}`

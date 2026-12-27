@@ -747,11 +747,24 @@ function Manuais() {
   );
 }
 
+/** Atalhos do celular para os cartões de uma tela comprida: cada um leva ao cartão do título com aquele id. */
+function Atalhos({ itens }: { itens: Array<[string, string]> }) {
+  return (
+    <nav className="cx-jump" aria-label="Nesta tela">
+      {itens.map(([id, nome]) => (
+        <button key={id} type="button" onClick={() => document.getElementById(id)?.closest("section")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{nome}</button>
+      ))}
+    </nav>
+  );
+}
+
 function Historico({ slug, devices }: { slug: string; devices: Device[] }) {
   const alarmes = useAlarmes(slug);
   const tem = (alarmes.data?.length ?? 0) > 0;
+  const atalhos: Array<[string, string]> = [["cx-pump", "Bombas"], ["cx-energy", "Energia"], ["cx-dev", "Equip."]];
   return (
     <>
+      <Atalhos itens={tem ? [["cx-alarm", "Alarmes"], ...atalhos] : [...atalhos, ["cx-alarm", "Alarmes"]]} />
       {tem && <Alarmes q={alarmes} />}
       <PumpHours key={`pump-${slug}`} slug={slug} />
       <EnergyCard slug={slug} />
