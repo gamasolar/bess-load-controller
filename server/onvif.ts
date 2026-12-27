@@ -25,6 +25,8 @@ export interface OnvifTarget {
 }
 
 export interface DeviceInfo { manufacturer: string; model: string; firmware: string; serial: string; hardwareId: string }
+/** Um serviço que a câmera anuncia: o nome padrão (namespace), o endereço e a versão. */
+export interface OnvifService { namespace: string; xaddr: string; version: string | null }
 export interface MediaProfile {
   token: string; name: string; encoding: string | null; width: number | null; height: number | null;
   fps: number | null; ptzConfig: string | null; videoSource: string | null; hasAudio: boolean;
@@ -226,6 +228,18 @@ export class OnvifClient {
       manufacturer: text(xml, "Manufacturer") ?? "", model: text(xml, "Model") ?? "",
       firmware: text(xml, "FirmwareVersion") ?? "", serial: text(xml, "SerialNumber") ?? "", hardwareId: text(xml, "HardwareId") ?? "",
     };
+  }
+
+  /**
+   * Serviços que a câmera anuncia (GetServices). Só leitura. É por aqui que se vê se ela
+   * entrega gravações pelo padrão: o Perfil G são os serviços recording, search e replay.
+   */
+  async getServices(): Promise<OnvifService[]> {
+    const xml = await this.soap("dev", `<GetServices xmlns="${NS.dev}"><IncludeCapability>false</IncludeCapability></GetServices>`);
+    return tags(xml, "Service").map(({ inner }) => {
+      const maior = numTag(inner, "Major"); const menor = numTag(inner, "Minor");
+      return { namespace: text(inner, "Namespace") ?? "", xaddr: text(inner, "XAddr") ?? "", version: maior == null ? null : `${maior}.${menor ?? 0}` };
+    }).filter((s) => s.namespace);
   }
 
   /** Hora UTC da câmera (null se não informar). */

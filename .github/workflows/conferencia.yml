@@ -43,7 +43,7 @@ jobs:
             echo "$novos"
             exit 1
           fi
-      - name: Testes do front E e das horas de bomba
-        run: pnpm vitest run client/src/pages/e server/pump-hours.test.ts server/pocos-alarm.test.ts server/control-engine.test.ts server/control-engine-apply.test.ts server/rotas-abertas.test.ts
+      - name: Testes do front E, das horas de bomba e da câmera
+        run: pnpm vitest run client/src/pages/e server/pump-hours.test.ts server/pocos-alarm.test.ts server/control-engine.test.ts server/control-engine-apply.test.ts server/rotas-abertas.test.ts server/onvif.test.ts server/dvrip.test.ts server/camera-sd.test.ts
       - name: Build
         run: pnpm build

@@ -10,6 +10,7 @@ const soapEnv = (inner: string) => `<?xml version="1.0"?><SOAP-ENV:Envelope xmln
 const responses: Record<string, string> = {
   GetCapabilities: soapEnv(`<tds:GetCapabilitiesResponse><tds:Capabilities><tt:PTZ><tt:XAddr>http://ignored:80/onvif/ptz_custom</tt:XAddr></tt:PTZ><tt:Media><tt:XAddr>http://ignored/onvif/media_service</tt:XAddr></tt:Media></tds:Capabilities></tds:GetCapabilitiesResponse>`),
   GetDeviceInformation: soapEnv(`<tds:GetDeviceInformationResponse><tds:Manufacturer>ONVIF_ICAMERA</tds:Manufacturer><tds:Model>JM800S5_AF</tds:Model><tds:FirmwareVersion>V3.4.2.2</tds:FirmwareVersion><tds:SerialNumber>EF0000</tds:SerialNumber><tds:HardwareId>x</tds:HardwareId></tds:GetDeviceInformationResponse>`),
+  GetServices: soapEnv(`<tds:GetServicesResponse><tds:Service><tds:Namespace>http://www.onvif.org/ver10/device/wsdl</tds:Namespace><tds:XAddr>http://192.168.88.253:80/onvif/device_service</tds:XAddr><tds:Version><tt:Major>2</tt:Major><tt:Minor>40</tt:Minor></tds:Version></tds:Service><tds:Service><tds:Namespace>http://www.onvif.org/ver10/search/wsdl</tds:Namespace><tds:XAddr>http://192.168.88.253:80/onvif/search_service</tds:XAddr><tds:Version><tt:Major>2</tt:Major><tt:Minor>42</tt:Minor></tds:Version></tds:Service><tds:Service><tds:Namespace>urn:fabricante:coisa</tds:Namespace><tds:XAddr>http://192.168.88.253:80/x</tds:XAddr></tds:Service></tds:GetServicesResponse>`),
   GetNodes: soapEnv(`<tptz:GetNodesResponse><tptz:PTZNode token="ptz0"><tt:Name>n</tt:Name><tt:SupportedPTZSpaces><tt:ContinuousPanTiltVelocitySpace/><tt:ContinuousZoomVelocitySpace/></tt:SupportedPTZSpaces><tt:MaximumNumberOfPresets>255</tt:MaximumNumberOfPresets><tt:HomeSupported>true</tt:HomeSupported><tt:AuxiliaryCommands>tt:Wiper|On</tt:AuxiliaryCommands><tt:AuxiliaryCommands>tt:Lamp|Off</tt:AuxiliaryCommands></tptz:PTZNode></tptz:GetNodesResponse>`),
   GetPresets: soapEnv(`<tptz:GetPresetsResponse><tptz:Preset token="1"><tt:Name>Bomba &amp; casa</tt:Name></tptz:Preset><tptz:Preset token="7"><tt:Name>Barragem</tt:Name></tptz:Preset></tptz:GetPresetsResponse>`),
   SetPreset: soapEnv(`<tptz:SetPresetResponse><tptz:PresetToken>9</tptz:PresetToken></tptz:SetPresetResponse>`),
@@ -71,6 +72,19 @@ describe("OnvifClient", () => {
     expect(Date.now() - t0).toBeLessThan(1500);
   });
 
+  it("lê os serviços que a câmera anuncia, sem pedir mais nada", async () => {
+    const antes = received.length;
+    const s = await client().getServices();
+    expect(s).toEqual([
+      { namespace: "http://www.onvif.org/ver10/device/wsdl", xaddr: "http://192.168.88.253:80/onvif/device_service", version: "2.40" },
+      { namespace: "http://www.onvif.org/ver10/search/wsdl", xaddr: "http://192.168.88.253:80/onvif/search_service", version: "2.42" },
+      { namespace: "urn:fabricante:coisa", xaddr: "http://192.168.88.253:80/x", version: null },
+    ]);
+    expect(received.length).toBe(antes + 1);
+    expect(last().path).toBe("/onvif/device_service");
+    expect(last().body).toContain("<IncludeCapability>false</IncludeCapability>");
+  });
+
   it("assina com WS-UsernameToken e lê a identificação", async () => {
     const info = await client().getDeviceInformation();
     expect(info.model).toBe("JM800S5_AF");
@@ -115,29 +129,34 @@ describe("OnvifClient", () => {
     await expect(client().gotoPreset("MainStream", "99")).rejects.toThrow(/No such preset/);
   });
 
-  it("ajuste de imagem relê, aplica o patch e reenvia o bloco inteiro na ordem do esquema", async () => {
+  it("ajuste de imagem envia só o que mudou, na ordem do esquema", async () => {
+    // Desde 19/10/2026 o bloco lido da câmera não é reenviado inteiro: ela recusa os próprios
+    // elementos de volta (Exposure, WhiteBalance, Defogging). Vai só o que o operador mudou.
     const after = await client().setImagingSettings("VideoSourceMain", { brightness: 70, irCut: "ON", focusMode: "MANUAL", defog: "ON" });
     const sent = received[received.length - 2].body; // SetImagingSettings (a última é o GET de confirmação)
     expect(sent).toContain("<SetImagingSettings");
-    const block = /<ImagingSettings>([\s\S]*)<\/ImagingSettings>/.exec(sent)![1];
-    const order = ["BacklightCompensation", "Brightness", "ColorSaturation", "Contrast", "Exposure", "Focus", "IrCutFilter", "Sharpness", "WideDynamicRange", "WhiteBalance", "Extension"];
+    expect(sent).toContain("<ForcePersistence>true</ForcePersistence>");
+    const block = /<ImagingSettings[^>]*>([\s\S]*)<\/ImagingSettings>/.exec(sent)![1];
+    const order = ["Brightness", "Focus", "IrCutFilter", "Extension"];
     const positions = order.map((n) => block.indexOf(`<${n}`));
     expect(positions.every((p) => p >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(block).toContain("<Brightness xmlns=\"http://www.onvif.org/ver10/schema\">70</Brightness>");
     expect(block).toContain("<AutoFocusMode>MANUAL</AutoFocusMode>");
     expect(block).toContain("<Defogging><Mode>ON</Mode></Defogging>");
-    expect(block).toContain("<Exposure xmlns=\"http://www.onvif.org/ver10/schema\"><tt:Mode>AUTO</tt:Mode></Exposure>");
+    for (const fora of ["Exposure", "WhiteBalance", "Contrast", "Sharpness", "BacklightCompensation", "WideDynamicRange"]) expect(block).not.toContain(`<${fora}`);
     expect(after.brightness).toBe(50); // a câmera de mentira não muda nada
   });
 });
 
 describe("parseImagingSettings / buildImagingSettingsXml", () => {
-  it("interpreta e remonta sem inventar campos ausentes", () => {
+  it("interpreta a leitura e monta só o campo mudado", () => {
     const s = parseImagingSettings(`<tt:Brightness>12</tt:Brightness><tt:IrCutFilter>OFF</tt:IrCutFilter>`);
     expect(s).toMatchObject({ brightness: 12, contrast: null, irCut: "OFF", focusMode: null, wdr: null });
+    // só o campo mudado sai; o que foi lido da câmera não é reenviado
     const xml = buildImagingSettingsXml(s, { contrast: 44 });
-    expect(xml).toBe(`<Brightness xmlns="http://www.onvif.org/ver10/schema">12</Brightness><Contrast xmlns="http://www.onvif.org/ver10/schema">44</Contrast><IrCutFilter xmlns="http://www.onvif.org/ver10/schema">OFF</IrCutFilter>`);
+    expect(xml).toBe(`<Contrast xmlns="http://www.onvif.org/ver10/schema">44</Contrast>`);
+    expect(buildImagingSettingsXml(s, {})).toBe("");
   });
 
   it("tags lê atributos e elementos vazios", () => {
