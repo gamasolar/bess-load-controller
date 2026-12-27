@@ -162,6 +162,37 @@
 .cam-stage[data-full="true"] .cam-full{left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 
 /*
+ * Tela cheia e celular deitado: comandos sem caixa escura. Só traço e letra brancos sobre a imagem, com um
+ * fio escuro por fora e sombra na letra, para ler tanto sobre céu claro quanto sobre mato escuro.
+ */
+.cam-stage[data-full="true"]{--fio:0 0 0 1px rgba(0,0,0,.4),inset 0 0 0 1px rgba(0,0,0,.3);--letra:0 0 2px rgba(0,0,0,.95),0 1px 4px rgba(0,0,0,.75)}
+.cam-stage[data-full="true"] .cam-hud.top{background:none}
+.cam-stage[data-full="true"] .cam-hud.bot{background:linear-gradient(rgba(18,17,18,0),rgba(18,17,18,.38))}
+.cam-stage[data-full="true"] .cam-hud svg,.cam-stage[data-full="true"] .cam-full svg{filter:drop-shadow(0 0 1.5px rgba(0,0,0,.95)) drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+.cam-stage[data-full="true"] .cam-tag{background:none;padding:0 2px;text-shadow:var(--letra)}
+.cam-stage[data-full="true"] .cam-tag small{color:#F2F1F1}
+.cam-stage[data-full="true"] .cam-say{text-shadow:var(--letra)}
+.cam-stage[data-full="true"] .cam-quick{gap:8px;padding:2px}
+.cam-stage[data-full="true"] .cam-quick button{background:none!important;border:1px solid rgba(255,255,255,.7)!important;box-shadow:var(--fio);text-shadow:var(--letra)}
+.cam-stage[data-full="true"] .cam-quick button:active{background:rgba(255,255,255,.22)!important}
+.cam-stage[data-full="true"] .cam-icon{background:none!important;border:1.5px solid rgba(255,255,255,.8)!important;border-radius:50%;box-shadow:var(--fio)}
+.cam-stage[data-full="true"] .cam-icon:hover,.cam-stage[data-full="true"] .cam-icon:active{background:rgba(255,255,255,.22)!important}
+.cam-stage[data-full="true"] .cam-icon:disabled{opacity:.45}
+.cam-stage[data-full="true"] .cam-full .cam-pairs{gap:14px}
+.cam-stage[data-full="true"] .cam-full .cam-pair{background:none;padding:0}
+.cam-stage[data-full="true"] .cam-full .cam-pair>span{width:auto;margin-right:2px;color:#FFFFFF;text-shadow:var(--letra)}
+.cam-stage[data-full="true"] .cam-full .cam-hold{background:none!important;border:1.5px solid rgba(255,255,255,.8)!important;border-radius:50%;box-shadow:var(--fio);color:#FFFFFF;text-shadow:var(--letra)}
+.cam-stage[data-full="true"] .cam-full .cam-hold[aria-pressed="true"]{background:#F4A433!important;border-color:#F4A433!important;color:#252324;text-shadow:none}
+.cam-stage[data-full="true"] .cam-full .cam-hold[aria-pressed="true"] svg{filter:none}
+.cam-stage[data-full="true"] .cam-full .cam-hold:disabled{opacity:.45}
+.cx .cam-stage[data-full="true"] .cam-full .joystick{background:none}
+.cam-stage[data-full="true"] .joystick-ring{background:none;border:1.5px solid rgba(255,255,255,.8);box-shadow:var(--fio)}
+.cam-stage[data-full="true"] .joystick-axis,.cam-stage[data-full="true"] .joystick-origin{display:none}
+.cam-stage[data-full="true"] .joystick-thumb{width:46px;height:46px;left:calc(50% - 23px);top:calc(50% - 23px);background:rgba(255,255,255,.16);border:1.5px solid #FFFFFF;color:#FFFFFF;box-shadow:var(--fio)}
+.cx .cam-stage[data-full="true"] .joystick.is-moving .joystick-thumb{background:#F4A433;border-color:#F4A433;color:#252324}
+.cx .cam-stage[data-full="true"] .joystick.is-moving .joystick-thumb svg{filter:none}
+
+/*
  * Celular: console (ECameras.tsx põe .cam-main e .cam-console só abaixo de 760 px, com a câmera aberta).
  * Vídeo de borda a borda, preso no alto; logo abaixo, as abas de comando. Trocar de aba não empurra a imagem,
  * e o que for mais comprido (Ajustes) rola por baixo do vídeo.
