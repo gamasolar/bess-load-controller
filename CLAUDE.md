@@ -139,6 +139,7 @@ Quem usa hoje: 1 usuário admin (`fernando@gamasolar.com.br`). `ALLOW_SIGNUP=fal
 | 2026-12-24 | Comando antigo (Sonoff/MQTT) removido do painel | O painel parou de mandar comando: o laço tentava desligar o Sonoff morto a cada leitura com SOC ≤ 25% (95 tentativas em 18/12, 128 em 19/12). Saíram `mqtt-tasmota.ts`, `mqtt-dispatch.ts`, `connectivity-alarm.ts` (alarmes `AUTOMACAO_OFFLINE`/`MQTT_BROKER_OFFLINE`), `load-monitor.ts` (`LOAD_FAILURE`), o laço v1 (`evaluateLoadControl`/`startAutoFetch`; `USE_MVP_V2_CONTROL` não escolhe mais nada), a sincronia de estado do Sonoff e a rota `bess.command`. Em `control-engine.ts`, **`decideAction` não mudou**; `applyDecision` agora só anota em `lastDecision` ("… não enviado: o painel não comanda a carga"), sem linha em `bess_actions`, sem `loadStatus`/cooldown. `pollSite` e `pickPollInterval` continuam fazendo as mesmas leituras (o bloco do monitor de carga saiu de dentro do `pollSite`; `loadHealth` passa a ficar nulo). Colunas do banco (`mqttTopic`, `sonoff*`, `loadHealth`) e a dependência `mqtt` no `package.json` ficaram (tirar a dependência exige regenerar o lockfile). Com isso o broker em `srv769185` não tem mais uso pelo painel. |
 | 2026-12-24 | Rotas abertas fechadas | Rotas que mudavam o banco, chamavam a FusionSolar ou mandavam notificação aceitavam qualquer um, sem login: `configureSite`, `updateSoc` (o SOC manual entra na decisão do controle), `fusionsolarStatus`/`Discover`/`Fetch`/`Alarms`, `integrationStatus` (faz login na FusionSolar a cada chamada), `generateReport`, `generateAllReports` (manda o relatório pelo WhatsApp), `schedulerSettings`/`updateSchedulerSettings`. Agora são só admin; nenhuma é usada pelo front e nenhuma apareceu no log do nginx de 08 a 24/12. `simulateTick` (gravava leitura inventada no banco de produção) saiu. O servidor passa a escutar só em `127.0.0.1` (`LISTEN_HOST` troca); o nginx e as rotinas locais já usavam esse endereço. Leituras (`sites`, `getSiteStatus`, `live*`, etc.) seguem públicas: o `beta-healthcheck` usa `liveWaveshare`/`liveSmartlogger` sem login, e quem chega de fora passa pelo Cloudflare Access. Teste `server/rotas-abertas.test.ts`. |
 | 2026-12-23 | Front E: autorização e roteiro de publicação | O operador autorizou publicar o front E em janela fora do horário de operação, com merge do pull request 1, build e reinício feitos no servidor (horário do reinício combinado com ele antes). Roteiro passo a passo, com conferência e volta atrás, em `docs/front/PUBLICAR-FRONT-E.md`. O operador decidiu também que o repositório no GitHub passa a ser privado. Até o reinício acontecer, o que roda em produção é o front anterior. |
+| 2026-12-27 | Gravações do cartão da câmera: sonda | Sessão fora do servidor, em pull request (ramo `gravacoes`), sem deploy. O operador pediu acesso às gravações do cartão SD da câmera. O painel só falava com ela ao vivo (vídeo, movimento, imagem). Primeiro passo: descobrir por onde a câmera entrega as gravações. Novos, todos só de leitura e **fora do aplicativo** (nada os importa): `server/dvrip.ts` (protocolo nativo da família XM, porta 34567), `server/camera-sd.ts` (retrato do cartão), `server/tools/camera-sd-probe.ts` (sonda), `OnvifClient.getServices`, a câmera simulada `server/dvrip-fake.ts` e os testes. **Nada rodou contra a câmera de verdade.** Rodar a sonda é decisão do operador. Detalhes na §16. De passagem: dois testes de `onvif.test.ts` ainda conferiam o reenvio do bloco inteiro de imagem, abandonado em 19/10; foram atualizados para o comportamento atual e o arquivo entrou na conferência automática. |
 | (futuro) | Caminho 2 | Modbus TCP direto no SmartLogger 3000 — depende de visita técnica. |
 
 ---
@@ -590,6 +591,33 @@ sudo systemctl restart cloudflared
 **O que os fronts antigos tinham e o E não tem** (decisão a tomar com o operador, se fizer falta): previsão do tempo (`bess.weather`), ciclos da bateria (`telemetry.cycles`), estatística antiga de bomba (`bess.pumpStats`, trocada pelas horas de bomba). As rotas do servidor continuam lá, sem uso pelo front. O botão de ligar/desligar pela via antiga (`bess.command`) saiu em 24/12 junto com o Sonoff.
 
 **Pendências do front.** (0) "Hoje" e a meia-noite do gráfico do dia usam o fuso do navegador, não o da planta: aberto de outro fuso, as horas de hoje podem aparecer como "sem leitura" perto da virada do dia. (1) As abas das Configurações (`components/settings`) seguem com o desenho dos formulários (cartões e campos de `components/ui`), já nas cores do tema; refazer cada aba no desenho de cartões do E é um passo à parte. A aba "Personalização" (estilo do motor e foto de fundo dos fronts antigos) foi retirada; as colunas `cardCustomization`/`backgroundUrl` ficaram no banco, sem uso. (2) Posição dos marcadores sobre a foto é ilustrativa e fixa em `e-vals.ts` (`ARTE`). (3) Dependências que só os fronts removidos usavam continuam no `package.json` (tirar exige regenerar o lockfile). (4) Fase 2 do comando.
+
+## 16. Gravações do cartão da câmera (em andamento, desde 2026-12-27)
+
+**Pedido do operador.** Ter acesso, pelo painel, às gravações do cartão SD da câmera. Apresentados os limites (o vídeo gravado viaja pelo link da usina; a alternativa seria gravar no servidor o dia todo), ele respondeu "link da usina mesmo". Entendido como: ler direto do cartão, pelo link da usina, sem gravar no servidor. Confirmar com ele se houver dúvida.
+
+**Onde está: passo 1 de 3, descobrir o caminho.** Nada disto está ligado ao aplicativo nem foi rodado em campo.
+
+- **Sonda:** `npx tsx server/tools/camera-sd-probe.ts [id] [--horas N] [--amostra]`. Lê a câmera do cadastro (`bess_cameras`). Sem `--amostra` não abre nenhuma gravação; com `--amostra` lê o começo de uma (até 2 MB ou 10 s) e descarta, para medir o link e ver o formato. A saída não traz senha nem número de série (o repositório é público): pode ir para o chamado.
+- **O que ela confere, nesta ordem** (`server/camera-sd.ts`): serviços que a câmera anuncia pelo padrão ONVIF (gravação, busca e reprodução são o Perfil G); portas conhecidas; a página que ela serve; e o protocolo nativo. No fim, uma conclusão em frases.
+- **Protocolo nativo** (`server/dvrip.ts`): entrar, relógio, cartão, lista de gravações e começo de um arquivo. As únicas mensagens que o cliente envia estão em `LEITURA`; qualquer outra é recusada antes de sair, e o teste confere a lista. Fonte do formato: o código aberto python-dvr (OpenIPC), arquivo `dvrip.py`.
+
+**Regras que valem aqui.**
+
+- **Uma tentativa de entrada.** Senha recusada vira erro e a sonda para. A câmera bloqueia o usuário ou o endereço depois de tentativas seguidas. Não repetir sem conferir a senha do cadastro.
+- **Uma conexão por vez, com folga**, como no resto da câmera (ver a fila do `OnvifClient`).
+- **Resposta atrasada não vale para o pedido seguinte.** Cada resposta traz o nome do pedido; a de outro nome é descartada (`stale`). "Deu certo" sem a lista é erro, não "nenhuma gravação".
+- **Só leitura.** Nada de mover, configurar, acertar relógio, apagar, formatar ou reiniciar por este cliente. Se um dia for preciso, é outro arquivo e outra autorização.
+
+**O que ainda não se sabe (a sonda responde).** Se a porta 34567 está aberta nesta câmera (ela se identifica por ONVIF como `ONVIF_ICAMERA JM800S5_AF`, e o vídeo ao vivo usa `/stream0`, o que não é o habitual da família XM); a unidade do tamanho dos arquivos; se a câmera responde em JSON antes de mandar o vídeo; a mensagem dos pacotes de vídeo; a velocidade pelo link.
+
+**Depois da sonda** (decidir com o operador):
+
+1. Câmera anuncia busca e reprodução pelo padrão: listar por ONVIF e tocar por RTSP, que o servidor de vídeo do painel já lê.
+2. Só o protocolo nativo: a lista sai de `listFiles`; para tocar, o vídeo vem em quadros com invólucro próprio (`describeHead`) e precisa ser convertido no servidor para um formato que o navegador toque.
+3. Nenhum dos dois: o retrato traz fabricante, página e portas para identificar a família. Gravar no servidor a partir do vídeo ao vivo ocupa o link o dia todo e só entra se o operador decidir.
+
+Passo 2: rotas de leitura (só admin) e aba "Gravações" no console da câmera, com a linha do tempo do dia. Passo 3: tocar e baixar o trecho.
 
 ---
 
