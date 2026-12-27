@@ -63,7 +63,7 @@ export class FakeCamera {
   }
 
   async stop(): Promise<void> {
-    for (const s of this.sockets) s.destroy();
+    this.sockets.forEach((s) => s.destroy());
     await new Promise<void>((r) => (this.server ? this.server.close(() => r()) : r()));
     this.server = null;
   }
