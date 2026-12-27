@@ -96,12 +96,35 @@ export interface PlantChip { slug: string; name: string; warn: boolean }
 export type Vista = "foto" | "esquema";
 export type Secao = "agora" | "historico" | "medicoes" | "equipamentos" | "cameras" | "regras" | "config";
 
+/** O que a folha de detalhes do celular mostra: sol, bateria, consumo, carga principal, rede dos poços. */
+export type FolhaK = "pv" | "bat" | "load" | "a" | "b";
+
 export interface Nav {
   escuro: boolean;
   setEscuro: (v: boolean) => void;
   /** Navega dentro do app, sem recarregar a página. */
   go: (path: string) => void;
   plants: PlantChip[];
+  /** Celular: abre a folha de detalhes. Sem ela (monitor), o toque leva ao esquema. */
+  abrir?: (k: FolhaK) => void;
+}
+
+/** Folha de detalhes do celular (EFolha.tsx): só o que foi lido; sem leitura, a linha não aparece. */
+export interface FolhaVals {
+  titulo: string;
+  sub: string;
+  chip: { txt: string; bg: string; cor: string } | null;
+  anel: { num: string; uni: string; cor: string; anel: string } | null;
+  /** Bateria: a carga numa régua, com as marcas da regra (onde as cargas param e onde voltam a ligar). */
+  regua: { larg: string; marcas: Array<{ l: string }>; rot: string } | null;
+  /** Um por equipamento (cada inversor, cada bateria): valor e barra. */
+  unidades: Array<{ nome: string; v: string; larg: string; cor: string; extra: string }>;
+  linhas: Array<{ r: string; v: string; amostra: string }>;
+  textos: string[];
+  /** Ligar e Desligar, desabilitados: quem comanda é o controlador da usina (Fase 1). */
+  botoes: boolean;
+  cmdNota: string;
+  atalhos: Array<{ nome: string; href: string; go: (ev: Event) => void }>;
 }
 
 type Vals = Record<string, unknown>;
@@ -138,15 +161,12 @@ function link(nav: Nav, href: string): { href: string; go: (ev: Event) => void }
 /** Seções do menu, na ordem em que aparecem (barra de cima no monitor, menu de baixo no celular). */
 export type SecaoMenu = Exclude<Secao, "config">;
 
-/** Leitura que aparece no topo de celular da tela Agora: hora da leitura e cor do selo. */
-export interface TopoVivo { hora: string; cor: string }
-
 /**
  * Barra de cima: logo, plantas, seções e tema. Usada em todas as telas da planta e em Configurações.
  * No celular as seções saem da barra e vão para o menu de baixo (Rodape em e-tela.tsx), que usa a mesma
- * lista `menu`; `vivo` só existe na tela Agora.
+ * lista `menu`.
  */
-export function buildBarra(slug: string, secao: Secao, nav: Nav, vivo?: TopoVivo): Vals {
+export function buildBarra(slug: string, secao: Secao, nav: Nav): Vals {
   const base = `/planta/${slug}`;
   const home = link(nav, base);
   // Trocar de planta mantém a seção aberta.
@@ -170,7 +190,6 @@ export function buildBarra(slug: string, secao: Secao, nav: Nav, vivo?: TopoVivo
   return {
     tema: nav.escuro ? "dk" : "", claro: !nav.escuro, escuro: nav.escuro,
     homeHref: home.href, goHome: home.go, plantas, menu,
-    temHora: !!vivo, hora: vivo?.hora ?? "", seloCor: vivo?.cor ?? "transparent",
     pClaro: String(!nav.escuro), pEscuro: String(nav.escuro), onClaro: nav.escuro ? "" : "on", onEscuro: nav.escuro ? "on" : "",
     temaClaro: () => nav.setEscuro(false), temaEscuro: () => nav.setEscuro(true),
   };
@@ -179,11 +198,16 @@ export function buildBarra(slug: string, secao: Secao, nav: Nav, vivo?: TopoVivo
 // ── Foto de cada planta: marcadores e linhas de energia, em posições fixas sobre a imagem ──
 type Papel = "sol" | "bat" | "carga" | "neutro" | "verde";
 const COR: Record<Papel, string> = { sol: "#F4A433", bat: "#3CCFB4", carga: "#7DB0FF", neutro: "#CFCCCD", verde: "#5BD18B" };
-/** k: a leitura que o marcador mostra no celular (sol, bateria, carga principal, poços). Sem k, só o nome. */
-interface Pin { pos: string; papel: Papel; nome: string; vivo: boolean; k?: "pv" | "bat" | "a" | "b" }
+interface Pin { pos: string; papel: Papel; nome: string; vivo: boolean }
+/**
+ * Marcador da foto no celular. (x, y) é o centro do ponto, em % da foto (4:3); lado = para onde o nome abre
+ * (dir, esq, cima ou baixo), escolhido para não cobrir as linhas de energia que saem do ponto.
+ * k: a leitura que o marcador mostra e a folha que ele abre (sol, bateria, carga principal, poços). Sem k, só o nome.
+ */
+interface PinCel { x: number; y: number; lado: "dir" | "esq" | "cima" | "baixo"; papel: Papel; nome: string; vivo: boolean; k?: "pv" | "bat" | "a" | "b" }
 /** de: o que precisa ter potência para a linha andar (a = carga principal, b = rede dos poços). */
 interface Fluxo { d: string; papel: Papel; de: "sol" | "bat" | "a" | "b" }
-interface Arte { foto: string; mini: string; alt: string; fotoPos: string; pins: Pin[]; pinsCel: Pin[]; fluxos: Fluxo[] }
+interface Arte { foto: string; mini: string; alt: string; fotoPos: string; pins: Pin[]; pinsCel: PinCel[]; fluxos: Fluxo[] }
 
 const COLUNA = "flex-direction: column; align-items: flex-end; gap: 6px";
 const ARTE: Record<string, Arte> = {
@@ -199,10 +223,10 @@ const ARTE: Record<string, Arte> = {
       { pos: "left: 41%; top: 86%", papel: "carga", nome: "Poços", vivo: true },
     ],
     pinsCel: [
-      { pos: "left: 19.6%; top: 5.5%", papel: "sol", nome: "Placas", vivo: true, k: "pv" },
-      { pos: "right: 39%; top: 24%; flex-direction: row-reverse", papel: "bat", nome: "Bateria", vivo: true, k: "bat" },
-      { pos: "right: 4.5%; top: 29%; flex-direction: row-reverse", papel: "carga", nome: "Bombas", vivo: true, k: "a" },
-      { pos: "left: 20%; top: 80.5%", papel: "carga", nome: "Poços", vivo: true, k: "b" },
+      { x: 22.4, y: 13.5, lado: "baixo", papel: "sol", nome: "Placas", vivo: true, k: "pv" },
+      { x: 58.2, y: 32, lado: "cima", papel: "bat", nome: "Bateria", vivo: true, k: "bat" },
+      { x: 92.7, y: 37, lado: "baixo", papel: "carga", nome: "Bombas", vivo: true, k: "a" },
+      { x: 22.8, y: 88.5, lado: "dir", papel: "carga", nome: "Poços", vivo: true, k: "b" },
     ],
     fluxos: [
       { d: "M 400 170 Q 560 150 672 205", papel: "sol", de: "sol" },
@@ -222,10 +246,10 @@ const ARTE: Record<string, Arte> = {
       { pos: "right: 63.2%; top: 69.7%; flex-direction: row-reverse", papel: "sol", nome: "Inversores", vivo: true },
     ],
     pinsCel: [
-      { pos: "right: 26%; top: 40.5%; flex-direction: row-reverse", papel: "neutro", nome: "Piscinões", vivo: false },
-      { pos: "right: 70.5%; top: 39%; flex-direction: row-reverse", papel: "carga", nome: "Bomba", vivo: true, k: "a" },
-      { pos: "left: 37%; top: 52.5%", papel: "bat", nome: "Baterias", vivo: true, k: "bat" },
-      { pos: "left: 32%; top: 68%", papel: "sol", nome: "Inversores", vivo: true, k: "pv" },
+      { x: 71.2, y: 45.5, lado: "esq", papel: "neutro", nome: "Piscinões", vivo: false },
+      { x: 26.7, y: 47, lado: "esq", papel: "carga", nome: "Bomba", vivo: true, k: "a" },
+      { x: 39.8, y: 60.5, lado: "dir", papel: "bat", nome: "Baterias", vivo: true, k: "bat" },
+      { x: 34.8, y: 76, lado: "dir", papel: "sol", nome: "Inversores", vivo: true, k: "pv" },
     ],
     fluxos: [
       { d: "M 480 366 Q 420 410 362 410", papel: "sol", de: "sol" },
@@ -312,7 +336,7 @@ function cargas(d: PlantData, recente: boolean): Vals[] {
     estado: recente ? aTxt : "Sem leitura recente",
     cor: recente && A.on === true ? (A.semConsumo ? AVISO : "var(--ok)") : "var(--ink2)",
     temModo: temModo && A.sys, ...chip, botoes: A.sys, temProx: aProx !== "", prox: aProx,
-    ...aLista, ...tom(A.on, !!A.semConsumo), ehBomba: true, ehPoco: false,
+    ...aLista, ...tom(A.on, !!A.semConsumo), ehBomba: true, ehPoco: false, k: "a" as FolhaK,
   };
   const rTxt = R.on === true && R.semConsumo ? "Contator fechado, sem consumo dos poços"
     : R.on === true && R.junto ? `Contator fechado · consumo junto com ${artigo(A)}, sem como confirmar`
@@ -331,24 +355,31 @@ function cargas(d: PlantData, recente: boolean): Vals[] {
     estado: recente ? rTxt : "Sem leitura recente",
     cor: recente && R.on === true && !R.junto ? (R.semConsumo ? AVISO : "var(--ok)") : "var(--ink2)",
     temModo: temModo && !!R.sys, ...chip, botoes: !!R.sys, temProx: rProx !== "", prox: rProx,
-    ...rLista, ...tom(R.on, !!R.semConsumo, !!R.junto), ehBomba: false, ehPoco: true,
+    ...rLista, ...tom(R.on, !!R.semConsumo, !!R.junto), ehBomba: false, ehPoco: true, k: "b" as FolhaK,
   };
   return A.sys ? [a, r] : [r, a];
+}
+
+type Meia = { pv: number | null; load: number | null; soc: number | null };
+/** Médias de meia hora do dia (48 faixas); null = sem leitura na faixa. */
+function meias(d: PlantData): Meia[] {
+  const per = Math.max(1, Math.round(30 / Math.max(1, d.stepMin)));
+  return Array.from({ length: 48 }, (_, i) => {
+    const g = d.series.slice(i * per, (i + 1) * per);
+    const media = (k: keyof Meia): number | null => {
+      const v = g.map((p) => p[k]).filter((x): x is number => x != null);
+      return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    };
+    return { pv: media("pv"), load: media("load"), soc: media("soc") };
+  });
 }
 
 /** Faixas de meia hora do dia: sol (altura relativa ao pico), carga da bateria e carga principal ligada. */
 function dia(d: PlantData): { slots: Vals[]; pico: number } {
   const ligada = LIGADA[d.slug]?.a ?? (() => false);
-  const per = Math.max(1, Math.round(30 / Math.max(1, d.stepMin)));
   const pico = d.series.reduce((m, p) => Math.max(m, p.pv ?? 0), 0);
   const slots: Vals[] = [];
-  for (let i = 0; i < 48; i++) {
-    const g = d.series.slice(i * per, (i + 1) * per);
-    const media = (k: "pv" | "load" | "soc"): number | null => {
-      const v = g.map((p) => p[k]).filter((x): x is number => x != null);
-      return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-    };
-    const pv = media("pv"), soc = media("soc"), load = media("load");
+  for (const { pv, soc, load } of meias(d)) {
     slots.push({
       pv: pv == null || pico <= 0 ? "0%" : pct(Math.max(1, (pv / pico) * 100)),
       soc: soc == null ? "0%" : pct(soc),
@@ -359,11 +390,57 @@ function dia(d: PlantData): { slots: Vals[]; pico: number } {
   return { slots, pico };
 }
 
+/**
+ * O dia num gráfico só, no celular: área do sol (relativa ao pico do dia) e linha da carga da bateria (0 a 100%),
+ * num quadro de 48 × 100 (uma coluna por meia hora). Faixa sem leitura fica em branco; nada passa da hora atual.
+ */
+function diaCel(d: PlantData): Vals {
+  const m = meias(d);
+  const pico = m.reduce((a, p) => Math.max(a, p.pv ?? 0), 0);
+  const agora = Math.max(0, Math.min(48, (d.now.getHours() * 60 + d.now.getMinutes()) / 30));
+  const n = (v: number) => Math.round(v * 10) / 10;
+  const x = (v: number) => n(Math.min(v, agora));
+  const y = (v: number) => n(100 - Math.max(0, Math.min(100, v)));
+  const corridas = (vs: Array<number | null>) => {
+    const out: Array<{ i: number; ys: number[] }> = [];
+    vs.forEach((v, i) => {
+      if (v == null || i >= agora) return;
+      const u = out[out.length - 1];
+      if (u && u.i + u.ys.length === i) u.ys.push(y(v)); else out.push({ i, ys: [y(v)] });
+    });
+    return out;
+  };
+  const traco = (c: { i: number; ys: number[] }) => {
+    const fim = c.i + c.ys.length;
+    return `M ${c.i} ${c.ys[0]} L ${c.ys.map((v, j) => `${x(c.i + j + 0.5)} ${v}`).join(" L ")} L ${x(fim)} ${c.ys[c.ys.length - 1]}`;
+  };
+  const sol = pico > 0 ? corridas(m.map((p) => (p.pv == null ? null : (p.pv / pico) * 100))) : [];
+  const soc = corridas(m.map((p) => p.soc));
+  return {
+    solArea: sol.map((c) => `${traco(c)} L ${x(c.i + c.ys.length)} 100 L ${c.i} 100 Z`).join(" "),
+    solLinha: sol.map(traco).join(" "),
+    socLinha: soc.map(traco).join(" "),
+    agoraL: pct((agora / 48) * 100),
+    temDia: sol.length + soc.length > 0,
+  };
+}
+
+/** Curva entre dois marcadores da foto do celular, num quadro de 400 × 300 (a foto é 4:3). */
+function curva(a: PinCel, b: PinCel, arco: number): string {
+  const ax = a.x * 4, ay = a.y * 3, bx = b.x * 4, by = b.y * 3;
+  const mx = (ax + bx) / 2 - (by - ay) * arco, my = (ay + by) / 2 + (bx - ax) * arco;
+  const n = (v: number) => Math.round(v * 10) / 10;
+  return `M ${n(ax)} ${n(ay)} Q ${n(mx)} ${n(my)} ${n(bx)} ${n(by)}`;
+}
+
 export function buildE(d: PlantData, vista: Vista, nav: Nav): Vals {
   const base = `/planta/${d.slug}`;
   const art = ARTE[d.slug] ?? ARTE.barragem;
   const A = d.bomba, R = d.rede;
   const lFoto = link(nav, base), lEsq = link(nav, `${base}/esquema`), lHist = link(nav, `${base}/historico`);
+  const lMed = link(nav, `${base}/medicoes`), lEquip = link(nav, `${base}/equipamentos`), lRegras = link(nav, `${base}/regras`);
+  // Celular: tocar em marcador, anel ou carga abre a folha de detalhes; sem ela (monitor), leva ao esquema.
+  const abre = (k: FolhaK) => (ev: Event) => { ev.preventDefault(); if (nav.abrir) nav.abrir(k); else nav.go(lEsq.href); };
 
   // Leitura direta vale por segundos; a nuvem chega a cada ~15 min. Passou de 20 min, a tela não afirma nada.
   const idadeMin = d.readAt ? Math.max(0, (d.now.getTime() - d.readAt.getTime()) / 60_000) : null;
@@ -408,16 +485,36 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav): Vals {
   const aKw = !recente ? "sem leitura" : A.semConsumo ? "sem consumo" : kw(A.kw, A.on, A.many);
   const bKw = !recente ? "sem leitura" : R.semConsumo ? "sem consumo" : R.junto && R.on === true ? "contator fechado" : R.kw != null ? `${f(R.kw)} kW` : R.on === true ? "ligados" : R.on === false ? "desligados" : "sem medição";
   // Marcador no celular: o nome e, só com leitura recente e estado conhecido, o valor lido.
-  const pinVal = (k: Pin["k"]): string =>
+  const pinVal = (k: PinCel["k"]): string =>
     !recente || !k ? ""
     : k === "pv" ? (pv == null ? "" : `${f(pv, 0)} kW`)
     : k === "bat" ? (soc == null ? "" : `${Math.round(soc)}%`)
     : k === "a" ? (A.on == null ? "" : !A.semConsumo && A.kw != null ? `${f(A.kw, 0)} kW` : aKw)
     : R.on == null ? "" : !R.semConsumo && !R.junto && R.kw != null ? `${f(R.kw, 0)} kW` : bKw;
-  const pin = (p: Pin) => {
+  const pin = (p: Pin) => ({ pos: p.pos, cor: COR[p.papel], nome: p.nome, cls: p.vivo && recente ? "dt" : "" });
+  const batAnda = !batOff && (batCarga || batDesc);
+  const pinCel = (p: PinCel) => {
     const val = pinVal(p.k);
-    return { pos: p.pos, cor: COR[p.papel], nome: p.nome, cls: p.vivo && recente ? "dt" : "", val, temVal: val !== "", tagCls: val !== "" ? "tag" : "tag so", aria: `${p.nome}${val ? `: ${val}` : ""}. Abrir o esquema elétrico` };
+    const l = p.k ? { href: lEsq.href, go: abre(p.k) } : lEsq;
+    return {
+      pos: `left: ${p.x}%; top: ${p.y}%`, lado: { dir: "pd", esq: "pe", cima: "pc", baixo: "pb" }[p.lado], cor: COR[p.papel], nome: p.nome, cls: p.vivo && recente ? "dt" : "",
+      val, temVal: val !== "", tagCls: val !== "" ? "tag" : "tag so", href: l.href, go: l.go,
+      // Na bateria, a seta diz para onde a energia vai: sobe = carregando, desce = descarregando.
+      sobe: p.k === "bat" && val !== "" && batAnda && batCarga, desce: p.k === "bat" && val !== "" && batAnda && batDesc,
+      aria: `${p.nome}${val ? `: ${val}` : ""}${p.k === "bat" && val !== "" && batAnda ? `, ${batEstado}` : ""}. ${p.k ? "Abrir os detalhes" : "Abrir o esquema elétrico"}`,
+    };
   };
+  // Energia sobre a foto (celular): das placas ao ponto da bateria (onde fica o quadro) e dali a cada carga.
+  // A linha só anda com potência lida; com mais potência, anda mais depressa.
+  const pc = (k: NonNullable<PinCel["k"]>) => art.pinsCel.find((x) => x.k === k);
+  const passo = (v: number | null) => (v == null ? "1.1s" : `${Math.round(Math.max(0.55, Math.min(1.6, 1.7 - v / 80)) * 100) / 100}s`);
+  const trilha = (de: PinCel | undefined, para: PinCel | undefined, papel: Papel, anda: boolean, v: number | null, arco: number) =>
+    de && para ? [{ d: curva(de, para, arco), cor: COR[papel], cls: anda ? "on" : "", dur: passo(v) }] : [];
+  const fluxosCel = [
+    ...trilha(pc("pv"), pc("bat"), "sol", solOn, pv, -0.14),
+    ...trilha(pc("bat"), pc("a"), "carga", aOn, A.kw, 0.16),
+    ...trilha(pc("bat"), pc("b"), "carga", bOn, R.kw, 0.12),
+  ];
 
   // Mostradores: só linhas com valor lido.
   const pico = Math.max(d.peakKw ?? 0, pv ?? 0);
@@ -477,9 +574,68 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav): Vals {
       anel: soc == null ? "var(--track)" : `conic-gradient(${batOff ? "var(--ink3)" : "var(--fbat)"} ${pct(soc)}, var(--track) 0)`,
       sub: batEstado, sub2: bat != null && (batCarga || batDesc) && !batOff ? `${f(Math.abs(bat))} kW` : "",
     },
+    goSol: abre("pv"), goBat: abre("bat"), goCarga: abre("load"),
     carga: { v: load == null ? "–" : f(load, 0), u: load == null ? "" : "kW", cor: load == null ? "var(--ink3)" : "var(--carga)", anel: consumo.anel, sub: load == null ? "sem leitura" : "total" },
   };
   const manual = d.mode === "MANUAL";
+  const cmdNota = ctl
+    ? `Só leitura. Quem liga e desliga ${A.sys ? "hoje" : "a rede dos poços"} é o controlador da usina; o comando pelo painel entra na próxima fase.${A.sys ? "" : ` ${A.name} é operada em campo.`}`
+    : "Só leitura. Nesta planta as cargas são ligadas em campo.";
+  const cargaLista: Vals[] = cargas(d, recente).map((c) => ({ ...c, go: abre(c.k as FolhaK) }));
+
+  // Folhas de detalhe do celular: o mesmo que os mostradores do monitor, por equipamento.
+  const at = (nome: string, l: { href: string; go: (ev: Event) => void }) => ({ nome, href: l.href, go: l.go });
+  const anelDe = (m: { num: string; uni: string; cor: string; anel: string }) => ({ num: m.num, uni: m.uni, cor: m.cor, anel: m.anel });
+  const invMax = d.invs.reduce((m, i) => Math.max(m, i.kw ?? 0), 0);
+  const horas = d.pump?.loads[0];
+  const pocos = d.pump?.loads.slice(1).find((o) => /po[cç]o/i.test(o.label));
+  const folhaCarga = (c: Vals, linhas: FolhaVals["linhas"]): FolhaVals => ({
+    titulo: String(c.nome), sub: c.temDet ? String(c.det) : "",
+    chip: { txt: String(c.chip), bg: String(c.chipBg), cor: String(c.chipCor) }, anel: null, regua: null, unidades: [], linhas,
+    textos: c.temProx ? [String(c.prox)] : [], botoes: !!c.botoes, cmdNota,
+    atalhos: [at("Horas de bomba", lHist), at("Regra do controlador", lRegras)],
+  });
+  const cA = cargaLista.find((c) => c.k === "a") as Vals, cB = cargaLista.find((c) => c.k === "b") as Vals;
+  const folhas: Record<FolhaK, FolhaVals> = {
+    pv: {
+      titulo: "Geração solar", sub: [placasSub, inversores.lado].filter((x) => x !== "").join(" · "), chip: null, anel: anelDe(inversores), regua: null,
+      unidades: recente && d.cloudOk
+        ? d.invs.filter((i) => i.kw != null).map((i) => ({ nome: i.name, v: `${f(i.kw)} kW`, larg: invMax > 0 ? pct(((i.kw as number) / invMax) * 100) : "0%", cor: "var(--fsol)", extra: i.temp == null ? "" : `${f(i.temp, 0)} °C` }))
+        : [],
+      linhas: [
+        ...(d.genKwh != null ? [{ r: "Gerado hoje", v: `${f(d.genKwh, 0)} kWh`, amostra: "" }] : []),
+        ...(pico > 0 ? [{ r: "Pico de hoje", v: `${f(pico)} kW`, amostra: "" }] : []),
+      ],
+      textos: [inversores.rodape], botoes: false, cmdNota: "", atalhos: [at("Medições", lMed), at("Equipamentos", lEquip)],
+    },
+    bat: {
+      titulo: batNome, sub: batEstado, chip: null, anel: anelDe(bateria),
+      regua: soc != null && temRegra ? { larg: pct(soc), marcas: [{ l: pct(d.floor) }, { l: pct(d.religa) }], rot: regraTxt } : null,
+      unidades: recente && d.cloudOk && d.units > 1 ? d.socs.map((v, i) => ({ nome: `Bateria ${i + 1}`, v: `${Math.round(v)}%`, larg: pct(v), cor: "var(--fbat)", extra: "" })) : [],
+      linhas: bateria.linhas.filter((l) => !/^Bateria \d/.test(l.r)).map((l) => ({ r: l.r, v: l.r === "Potência" && batAnda ? `${l.v}, ${batCarga ? "entrando" : "saindo"}` : l.v, amostra: "" })),
+      textos: soc != null && temRegra ? [] : [regraTxt], botoes: false, cmdNota: "", atalhos: [at("Regra do controlador", lRegras), at("Medições", lMed)],
+    },
+    load: {
+      titulo: "Consumo", sub: "total da planta", chip: null, anel: anelDe(consumo), regua: null,
+      unidades: [],
+      linhas: [
+        ...consumo.linhas.map((l) => ({ r: l.r, v: l.v, amostra: l.amostra })),
+        ...(recente && d.busV != null ? [{ r: "Tensão do barramento", v: `${f(d.busV, 0)} V`, amostra: "" }] : []),
+        ...(recente && d.busHz != null ? [{ r: "Frequência", v: `${f(d.busHz, 1)} Hz`, amostra: "" }] : []),
+      ],
+      textos: [load == null ? "Sem leitura recente do consumo." : "O consumo medido é o total da planta: bombas, poços e o que mais estiver ligado."],
+      botoes: false, cmdNota: "", atalhos: [at("Histórico", lHist), at("Medições", lMed)],
+    },
+    a: folhaCarga(cA, !horas ? [] : [
+      { r: `${A.many ? "Ligadas" : "Ligada"} hoje`, v: horas.hours == null ? "sem leitura de hoje" : hmin(horas.hours), amostra: "" },
+      ...(horas.hours == null ? [] : [{ r: "Partidas hoje", v: String(horas.starts), amostra: "" }]),
+      ...(horas.avg30 == null ? [] : [{ r: "Média de 30 dias", v: `${f(horas.avg30)} h por dia`, amostra: "" }]),
+    ]),
+    b: folhaCarga(cB, !pocos ? [] : [
+      { r: "Ligados hoje", v: pocos.hours == null ? "sem leitura de hoje" : hmin(pocos.hours), amostra: "" },
+      ...(pocos.avg30 == null ? [] : [{ r: "Média de 30 dias", v: `${f(pocos.avg30)} h por dia`, amostra: "" }]),
+    ]),
+  };
 
   return {
     ...buildBarra(d.slug, "agora", nav),
@@ -492,12 +648,14 @@ export function buildE(d: PlantData, vista: Vista, nav: Nav): Vals {
     temAlarme: d.alarmCount > 0, alarmeRot: d.alarmCount === 1 ? "1 alarme ativo:" : `${d.alarmCount} alarmes ativos:`, alarmeTxt: d.alarmText,
     foto: art.foto, fotoMini: art.mini, fotoAlt: art.alt, fotoPos: art.fotoPos,
     flows: art.fluxos.map((x) => ({ d: x.d, cor: COR[x.papel], cls: anda[x.de] ? "fe" : "fe off" })),
-    pins: art.pins.map(pin), pinsCel: art.pinsCel.map(pin),
+    pins: art.pins.map(pin), pinsCel: art.pinsCel.map(pinCel), fluxosCel,
+    // Noite sem sol: a foto (tirada de dia) escurece. Só com leitura recente dizendo que não há geração.
+    noite: recente && pv != null && !solOn && (d.now.getHours() >= 18 || d.now.getHours() < 6),
     irr: irrigacao(d),
-    cargas: cargas(d, recente),
-    cmdNota: ctl
-      ? `Só leitura. Quem liga e desliga ${A.sys ? "hoje" : "a rede dos poços"} é o controlador da usina; o comando pelo painel entra na próxima fase.${A.sys ? "" : ` ${A.name} é operada em campo.`}`
-      : "Só leitura. Nesta planta as cargas são ligadas em campo.",
+    cargas: cargaLista,
+    folhas, regrasHref: lRegras.href, goRegras: lRegras.go,
+    ...diaCel(d),
+    cmdNota,
     mostradores: [inversores, bateria, consumo], soBateria: [bateria],
     fx,
     temModoGeral: temRegra, modo: manual ? "Manual" : "Automático", modoBg: manual ? AVISO : "var(--track)", modoCor: manual ? "#252324" : "var(--ink2)",

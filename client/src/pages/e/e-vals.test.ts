@@ -126,14 +126,10 @@ describe("front E: valores das telas", () => {
     expect([...r.listas].filter((l) => !r.listasVistas.has(l))).toEqual([]);
   });
 
-  it("fornece todo campo do topo de celular, com e sem a hora da leitura", () => {
-    for (const vivo of [undefined, { hora: "14:09", cor: "#5BD18B" }]) {
-      const v = buildBarra("piscinao", "historico", nav, vivo);
-      const r = conferir(modelo("e-cel-topo.dc.html"), v);
-      expect(r.faltando).toEqual([]);
-      expect([...r.listas].filter((l) => !r.listasVistas.has(l))).toEqual([]);
-      expect(v.temHora).toBe(!!vivo);
-    }
+  it("fornece todo campo do topo de celular", () => {
+    const r = conferir(modelo("e-cel-topo.dc.html"), buildBarra("piscinao", "historico", nav));
+    expect(r.faltando).toEqual([]);
+    expect([...r.listas].filter((l) => !r.listasVistas.has(l))).toEqual([]);
   });
 
   it("o menu de baixo do celular tem as seis seções, com nome que cabe na largura da tela", () => {
@@ -181,6 +177,92 @@ describe("front E: valores das telas", () => {
     expect([b.sol.v, b.bat.v, b.bat.u, b.carga.v, b.bat.sub, b.bat.sub2]).toEqual(["96", "79", "%", "47", "descarregando", "3,1 kW"]);
   });
 
+  it("celular: a energia anda sobre a foto só onde há potência lida", () => {
+    const anda = (d: PlantData) => (buildE(d, "foto", nav).fluxosCel as Array<{ cls: string }>).map((x) => x.cls);
+    // Barragem: placas → bateria, bateria → bombas, bateria → poços.
+    expect(anda(barragem())).toEqual(["on", "on", "on"]);
+    // Noite: sem sol, a linha das placas para; as cargas seguem.
+    expect(anda(barragem({ pv: 0, bat: -47 }))).toEqual(["", "on", "on"]);
+    // Contator fechado sem consumo não é carga puxando energia.
+    expect(anda(barragem({ bomba: { ...barragem().bomba, kw: null, semConsumo: true } }))).toEqual(["on", "", "on"]);
+    // Leitura velha: nada anda.
+    expect(anda(barragem({ fresh: false, readAt: new Date(AGORA.getTime() - 3 * HORA) }))).toEqual(["", "", ""]);
+    // Piscinão: a foto não tem marcador dos poços; ficam duas linhas.
+    expect(anda(piscinao())).toEqual(["on", "on"]);
+    // Cada linha é uma curva entre dois marcadores, dentro do quadro da foto (400 × 300).
+    for (const x of buildE(barragem(), "foto", nav).fluxosCel as Array<{ d: string; dur: string }>) {
+      expect(x.d).toMatch(/^M [\d.]+ [\d.]+ Q [\d.]+ [\d.]+ [\d.]+ [\d.]+$/);
+      expect(x.dur).toMatch(/^[\d.]+s$/);
+    }
+  });
+
+  it("celular: tocar num marcador abre a folha daquele equipamento; sem folha, leva ao esquema", () => {
+    const ev = { preventDefault: () => {} } as Event;
+    const abertas: string[] = [], idas: string[] = [];
+    const comFolha: Nav = { ...nav, abrir: (k) => abertas.push(k), go: (p) => idas.push(p) };
+    const pinos = buildE(barragem(), "foto", comFolha).pinsCel as Array<{ nome: string; go: (ev: Event) => void; aria: string; sobe: boolean; desce: boolean }>;
+    pinos.forEach((p) => p.go(ev));
+    expect(abertas).toEqual(["pv", "bat", "a", "b"]);
+    expect(idas).toEqual([]);
+    expect(pinos[1].aria).toBe("Bateria: 79%, descarregando. Abrir os detalhes");
+    // A seta da bateria acompanha a potência lida.
+    expect([pinos[1].sobe, pinos[1].desce]).toEqual([false, true]);
+    const carregando = buildE(barragem({ bat: 40 }), "foto", comFolha).pinsCel as Array<{ sobe: boolean; desce: boolean }>;
+    expect([carregando[1].sobe, carregando[1].desce]).toEqual([true, false]);
+    // Marcador que é só um nome (reservatórios) continua levando ao esquema.
+    const semK = (buildE(piscinao(), "foto", comFolha).pinsCel as Array<{ nome: string; go: (ev: Event) => void }>).find((p) => p.nome === "Piscinões");
+    semK?.go(ev);
+    expect(idas).toEqual(["/planta/piscinao/esquema"]);
+    // Sem a folha (monitor), o toque leva ao esquema.
+    const semFolha: Nav = { ...nav, go: (p) => idas.push(p) };
+    (buildE(barragem(), "foto", semFolha).pinsCel as Array<{ go: (ev: Event) => void }>)[0].go(ev);
+    expect(idas[1]).toBe("/planta/barragem/esquema");
+  });
+
+  it("celular: a folha mostra cada inversor e cada bateria, só com o que foi lido", () => {
+    const folhas = (d: PlantData) => buildE(d, "foto", nav).folhas as Record<string, any>;
+    const b = folhas(barragem());
+    expect(b.pv.unidades.map((u: any) => [u.nome, u.v, u.extra])).toEqual([["Inversor 1", "49,1 kW", "41 °C"], ["Inversor 2", "47,1 kW", "40 °C"]]);
+    expect(b.pv.linhas.map((l: any) => [l.r, l.v])).toEqual([["Gerado hoje", "412 kWh"], ["Pico de hoje", "120,0 kW"]]);
+    expect([b.bat.anel.num, b.bat.sub, b.bat.regua.larg, b.bat.regua.marcas.map((m: any) => m.l)]).toEqual(["79", "descarregando", "79.4%", ["20%", "30%"]]);
+    expect(b.bat.linhas[0]).toEqual({ r: "Potência", v: "3,1 kW, saindo", amostra: "" });
+    expect(b.load.linhas.map((l: any) => l.r)).toEqual(["Do sol", "Da bateria", "Tensão do barramento", "Frequência"]);
+    // Cargas: estado lido, horas de hoje e os botões desabilitados só onde o controlador comanda.
+    expect([b.a.titulo, b.a.chip.txt, b.a.botoes, b.a.linhas[0].r]).toEqual(["Bombas 2 × 30 CV", "Ligadas", true, "Ligadas hoje"]);
+    expect(b.a.cmdNota).toContain("Só leitura");
+    // Piscinão: a bomba do café é operada em campo (sem botões); a rede dos poços é do controlador.
+    const p = folhas(piscinao({ rede: { ...piscinao().rede, sys: true } }));
+    expect([p.a.titulo, p.a.botoes, p.b.botoes]).toEqual(["Bomba do café 100 CV", false, true]);
+    expect(p.bat.unidades.map((u: any) => u.v)).toEqual(["93%", "70%"]);
+    // Leitura por equipamento velha (nuvem): os totais ficam, as linhas por equipamento saem.
+    expect(folhas(barragem({ cloudOk: false })).pv.unidades).toEqual([]);
+    // Leitura velha: sem número, sem régua, sem linha por equipamento.
+    const velha = folhas(barragem({ fresh: false, readAt: new Date(AGORA.getTime() - 3 * HORA) }));
+    expect([velha.pv.anel.num, velha.bat.anel.num, velha.bat.regua, velha.pv.unidades, velha.a.chip.txt]).toEqual(["–", "–", null, [], "Sem leitura"]);
+  });
+
+  it("celular: o gráfico do dia não passa da hora atual e some sem leitura", () => {
+    const v = buildE(barragem(), "foto", nav) as Record<string, any>;
+    expect(v.temDia).toBe(true);
+    expect(v.agoraL).toBe("59.03%"); // 14:10 de 24 h
+    const xs = (d: string) => (d.match(/[ML] ([\d.]+) /g) ?? []).map((t) => Number(t.slice(2)));
+    for (const d of [v.solArea, v.solLinha, v.socLinha]) {
+      expect(d === "").toBe(false);
+      expect(Math.max(...xs(d)) <= 28.4).toBe(true);
+    }
+    const semSerie = buildE(barragem({ series: [] }), "foto", nav) as Record<string, any>;
+    expect([semSerie.temDia, semSerie.solArea, semSerie.socLinha]).toEqual([false, "", ""]);
+  });
+
+  it("celular: a foto escurece à noite só com leitura dizendo que não há sol", () => {
+    const as22 = new Date(2026, 11, 22, 22, 0, 0);
+    const noite = (extra: Partial<PlantData>) => buildE(barragem({ now: as22, readAt: new Date(as22.getTime() - 10_000), ...extra }), "foto", nav).noite;
+    expect(noite({ pv: 0 })).toBe(true);
+    expect(noite({ pv: null })).toBe(false);
+    expect(noite({ pv: 0, fresh: false, readAt: new Date(as22.getTime() - 3 * HORA) })).toBe(false);
+    expect(buildE(barragem({ pv: 0 }), "foto", nav).noite).toBe(false); // 14h sem geração não é noite
+  });
+
   it("celular: cada carga tem etiqueta com o estado lido e a origem da leitura", () => {
     const linhas = (d: PlantData) => (buildE(d, "foto", nav).cargas as Array<Record<string, any>>).map((c) => [c.nome, c.chip, c.det]);
     expect(linhas(barragem())).toEqual([["Bombas 2 × 30 CV", "Ligadas", "Contator fechado"], ["Rede dos poços", "Ligada", "Contator fechado"]]);
@@ -221,7 +303,8 @@ describe("front E: valores das telas", () => {
     // Celular: anéis sem número, caminho da energia parado, marcadores só com o nome, cargas sem estado.
     expect([v.fx.sol.v, v.fx.bat.v, v.fx.carga.v]).toEqual(["–", "–", "–"]);
     expect([v.fx.arcoCls, v.fx.l1Cls, v.fx.l2Cls]).toEqual(["", "", ""]);
-    expect(v.pinsCel.every((x: { temVal: boolean; val: string }) => !x.temVal && x.val === "")).toBe(true);
+    expect(v.pinsCel.every((x: { temVal: boolean; val: string; sobe: boolean; desce: boolean }) => !x.temVal && x.val === "" && !x.sobe && !x.desce)).toBe(true);
+    expect(v.fluxosCel.every((x: { cls: string }) => x.cls === "")).toBe(true);
     expect(v.cargas.every((c: { estado: string; chip: string; temDet: boolean }) => c.estado === "Sem leitura recente" && c.chip === "Sem leitura" && !c.temDet)).toBe(true);
     expect(v.solOn || v.batDesc || v.batCarga || v.aOn || v.bOn).toBe(false);
   });

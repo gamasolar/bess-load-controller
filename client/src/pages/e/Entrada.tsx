@@ -10,7 +10,7 @@ import "./e-abas.css";
 export default function Entrada({ titulo, sub, children }: { titulo: string; sub?: ReactNode; children: ReactNode }) {
   const { celular } = useJanela();
   const [escuro] = useTema(celular);
-  useFundo(escuro);
+  useFundo(escuro, false);
   useEffect(() => { document.title = `${titulo} · BESS Gama Solar`; }, [titulo]);
   return (
     <div className={`cx${escuro ? " dk" : ""} cx-entrada`}>

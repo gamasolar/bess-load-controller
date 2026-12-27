@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import DcView from "./DcView";
-import { buildBarra, type Nav, type Secao, type SecaoMenu, type TopoVivo } from "./e-vals";
+import { buildBarra, type Nav, type Secao, type SecaoMenu } from "./e-vals";
 import { usePlants } from "./usePlantE";
 import barraSrc from "./e-barra.dc.html?raw";
 import celTopoSrc from "./e-cel-topo.dc.html?raw";
@@ -76,19 +76,23 @@ export function useNav(): { nav: Nav; janela: ReturnType<typeof useJanela> } {
   return { nav, janela };
 }
 
-/** Cor de fundo da página inteira (e da barra do navegador no celular), igual à da tela. */
-export function useFundo(escuro: boolean) {
+/**
+ * Cor de fundo da página inteira, igual à da tela. A barra do navegador no celular acompanha o topo escuro
+ * (e-cel-topo.dc.html), para a tela começar numa faixa só; `comTopo` = false nas telas sem esse topo (entrada).
+ */
+export function useFundo(escuro: boolean, comTopo = true) {
+  const { celular } = useJanela();
   useEffect(() => {
     const cor = escuro ? "#171617" : "#F3F2F2";
     const meta = document.querySelector('meta[name="theme-color"]');
     const antes = { fundo: document.body.style.background, meta: meta?.getAttribute("content") ?? null };
     document.body.style.background = cor;
-    meta?.setAttribute("content", cor);
+    meta?.setAttribute("content", comTopo && celular && !escuro ? "#373435" : cor);
     return () => {
       document.body.style.background = antes.fundo;
       if (meta && antes.meta != null) meta.setAttribute("content", antes.meta);
     };
-  }, [escuro]);
+  }, [escuro, celular, comTopo]);
 }
 
 /** Altura do menu de baixo do celular, sem a barra de gestos do aparelho (ver e-tela.css). */
@@ -129,13 +133,11 @@ function Rodape({ itens, escuro }: { itens: Array<Record<string, unknown>>; escu
 
 /**
  * Barra de cima de todas as telas da planta e de Configurações. No monitor, uma faixa com logo, plantas,
- * seções e tema. No celular, o topo (logo, tema, troca de planta) e as seções no menu fixo de baixo;
- * `vivo` (hora e cor da leitura) só vem da tela Agora.
+ * seções e tema. No celular, o topo (logo, tema e as plantas em abas) e as seções no menu fixo de baixo.
  */
-export function Barra({ slug, secao, nav, vivo }: { slug: string; secao: Secao; nav: Nav; vivo?: TopoVivo }) {
+export function Barra({ slug, secao, nav }: { slug: string; secao: Secao; nav: Nav }) {
   const { celular } = useJanela();
-  const hora = vivo?.hora, cor = vivo?.cor;
-  const vals = useMemo(() => buildBarra(slug, secao, nav, hora != null && cor != null ? { hora, cor } : undefined), [slug, secao, nav, hora, cor]);
+  const vals = useMemo(() => buildBarra(slug, secao, nav), [slug, secao, nav]);
   if (!celular) return <DcView source={barraSrc} vals={vals} />;
   return (
     <>
