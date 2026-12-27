@@ -43,7 +43,7 @@
  * Folha de detalhes do celular (EFolha.tsx): sobe do pé da tela ao tocar um marcador da foto, um anel ou
  * uma carga. As cores são as mesmas dos modelos do celular (e-cel-foto.dc.html).
  */
-.e-folha{--sup:#FFFFFF;--sub:#F7F6F6;--line:#DCDADB;--track:#E6E4E5;--ink:#252324;--ink2:#4A4748;--ink3:#666364;--sol:#8A5200;--bat:#0B7567;--carga:#1F5FD1;--ok:#1B7F45;--aviso:#8A5200;--link:#1F5FD1;--fsol:#F4A433;--fbat:#17A08C;--fcarga:#2F6FDE;--okbg:#E2F3E9;--avbg:#FCEDD2;--mudo:#EEECED;
+.e-folha{--sup:#FFFFFF;--sub:#F7F6F6;--line:#DCDADB;--track:#E6E4E5;--ink:#252324;--ink2:#4A4748;--ink3:#666364;--sol:#8A5200;--bat:#0B7567;--carga:#1F5FD1;--ok:#176B3A;--aviso:#8A5200;--link:#1F5FD1;--fsol:#F4A433;--fbat:#17A08C;--fcarga:#2F6FDE;--okbg:#E2F3E9;--avbg:#FCEDD2;--mudo:#EEECED;
   position:fixed;inset:auto 0 0 0;margin:0 auto;width:100%;max-width:520px;height:auto;max-height:88dvh;box-sizing:border-box;border:0;padding:0;border-radius:24px 24px 0 0;
   background:var(--sup);color:var(--ink);font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow:hidden;box-shadow:0 -8px 40px rgba(0,0,0,.25);transition:transform .18s ease}
 .e-folha.dk{--sup:#232122;--sub:#2B292A;--line:#3A3738;--track:#333031;--ink:#F2F1F1;--ink2:#CFCCCD;--ink3:#A8A5A6;--sol:#F4A433;--bat:#3CCFB4;--carga:#7DB0FF;--ok:#5BD18B;--aviso:#F4A433;--link:#9CC2FF;--fsol:#F4A433;--fbat:#3CCFB4;--fcarga:#7DB0FF;--okbg:rgba(91,209,139,.16);--avbg:rgba(244,164,51,.18);--mudo:#333031}

@@ -210,6 +210,10 @@
 
 /* Celular: mesma margem lateral do topo e da tela Agora (16 px); rótulos pequenos um ponto maiores. */
 @media (max-width:759px){
+  /* Alvos de toque: 44 px de altura em seletores, filtros e grupos que abrem. */
+  .cx-card>header .cx-seg>button,.cx-row .cx-seg>button,.cx-chips button,.cx-chips.sm button{height:44px}
+  .cx-group summary{min-height:44px;box-sizing:border-box}
+  .cx-conta a,.cx-conta button{min-width:44px;justify-content:center}
   .cx-main{padding:12px 16px 24px;gap:14px}
   .cx-facts dt{font-size:12px}
   /* Cartões como os da tela Agora: no claro, sem contorno e com sombra leve; no escuro, contorno fino. */
