@@ -133,15 +133,16 @@ function Rodape({ itens, escuro }: { itens: Array<Record<string, unknown>>; escu
 
 /**
  * Barra de cima de todas as telas da planta e de Configurações. No monitor, uma faixa com logo, plantas,
- * seções e tema. No celular, o topo (logo, tema e as plantas em abas) e as seções no menu fixo de baixo.
+ * seções e tema. No celular, o topo (logo, tema e as plantas em abas) e as seções no menu fixo de baixo;
+ * `semTopo` deixa só o menu (vídeo da câmera, que começa no alto da tela).
  */
-export function Barra({ slug, secao, nav }: { slug: string; secao: Secao; nav: Nav }) {
+export function Barra({ slug, secao, nav, semTopo = false }: { slug: string; secao: Secao; nav: Nav; semTopo?: boolean }) {
   const { celular } = useJanela();
   const vals = useMemo(() => buildBarra(slug, secao, nav), [slug, secao, nav]);
   if (!celular) return <DcView source={barraSrc} vals={vals} />;
   return (
     <>
-      <DcView source={celTopoSrc} vals={vals} />
+      {!semTopo && <DcView source={celTopoSrc} vals={vals} />}
       <Rodape itens={vals.menu as Array<Record<string, unknown>>} escuro={nav.escuro} />
     </>
   );
