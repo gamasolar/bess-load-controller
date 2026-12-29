@@ -144,6 +144,7 @@ function Controle({ slug }: { slug: string }) {
           <span data-k="off" data-label={`desliga ${lim.off}%`} style={{ left: `${lim.off}%` }} />
           <span data-k="on" data-label={`religa ${lim.on}%`} style={{ left: `${lim.on}%` }} />
         </div>
+        <p className="cx-bar-leg" aria-hidden="true"><span data-k="off">desliga {lim.off}%</span><span data-k="on">religa {lim.on}%</span></p>
         <div className="cx-lims">
           <div className="cx-lim" data-dirty={lim.off !== saved.off}>
             <span>Desliga em</span>
@@ -746,11 +747,24 @@ function Manuais() {
   );
 }
 
+/** Atalhos do celular para os cartões de uma tela comprida: cada um leva ao cartão do título com aquele id. */
+function Atalhos({ itens }: { itens: Array<[string, string]> }) {
+  return (
+    <nav className="cx-jump" aria-label="Nesta tela">
+      {itens.map(([id, nome]) => (
+        <button key={id} type="button" onClick={() => document.getElementById(id)?.closest("section")?.scrollIntoView({ behavior: "smooth", block: "start" })}>{nome}</button>
+      ))}
+    </nav>
+  );
+}
+
 function Historico({ slug, devices }: { slug: string; devices: Device[] }) {
   const alarmes = useAlarmes(slug);
   const tem = (alarmes.data?.length ?? 0) > 0;
+  const atalhos: Array<[string, string]> = [["cx-pump", "Bombas"], ["cx-energy", "Energia"], ["cx-dev", "Equip."]];
   return (
     <>
+      <Atalhos itens={tem ? [["cx-alarm", "Alarmes"], ...atalhos] : [...atalhos, ["cx-alarm", "Alarmes"]]} />
       {tem && <Alarmes q={alarmes} />}
       <PumpHours key={`pump-${slug}`} slug={slug} />
       <EnergyCard slug={slug} />

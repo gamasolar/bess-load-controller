@@ -1,0 +1,97 @@
+/*
+ * Menu de baixo no celular (Rodape em e-tela.tsx): fixo, o mesmo em todas as telas da planta, com todas
+ * as seções. Fica acima da barra de gestos do aparelho (safe-area-inset-bottom).
+ */
+.e-rodape{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));
+  padding:6px max(4px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-left,0px));
+  background:rgba(255,255,255,.9);-webkit-backdrop-filter:saturate(1.4) blur(14px);backdrop-filter:saturate(1.4) blur(14px);border-top:1px solid rgba(37,35,36,.1);font-family:Inter,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+.e-rodape.dk{background:rgba(35,33,34,.88);border-top-color:rgba(255,255,255,.1)}
+.e-rodape a{min-width:0;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:12px;
+  color:#4A4748;text-decoration:none;font-size:12px;line-height:15px;font-weight:500;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.e-rodape.dk a{color:#CFCCCD}
+.e-rodape a>i{position:relative;width:48px;max-width:100%;height:28px;border-radius:14px;display:flex;align-items:center;justify-content:center;transition:background-color .15s ease}
+/* Ponto de alarme ativo, no item em que os alarmes ficam. */
+.e-rodape a>i[data-aviso]::after{content:"";position:absolute;top:1px;right:9px;width:9px;height:9px;border-radius:50%;background:#F4A433;border:2px solid #FFFFFF}
+.e-rodape.dk a>i[data-aviso]::after{border-color:#232122}
+.e-rodape a[aria-current="page"]>i[data-aviso]::after{background:#B5390B;border-color:#F4A433}
+.e-rodape a svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.e-rodape a[aria-current="page"]{color:#252324;font-weight:700}
+.e-rodape.dk a[aria-current="page"]{color:#FFFFFF}
+.e-rodape a[aria-current="page"]>i{background:#F4A433;color:#252324}
+.e-rodape a:active>i{background:rgba(244,164,51,.35)}
+.e-rodape a:focus-visible{outline:3px solid #1F5FD1;outline-offset:-3px}
+.e-rodape.dk a:focus-visible{outline-color:#F4A433}
+/* Aparelho estreito: seis nomes na largura da tela pedem letra um ponto menor. */
+@media (max-width:379px){.e-rodape a{font-size:11px;line-height:14px}}
+
+/* Esqueleto da tela Agora no celular, enquanto a primeira leitura não chega (Esqueleto em e-tela.tsx). */
+.e-esq{--b:#E6E4E5;--c:#F3F2F2;max-width:520px;margin:0 auto;box-sizing:border-box;padding:0 0 16px;display:flex;flex-direction:column;gap:14px}
+.e-esq>div:not(.ft){margin:0 16px}
+.e-esq.dk{--b:#2B292A;--c:#333031}
+.e-esq>div,.e-esq .an i{border-radius:20px;background:linear-gradient(100deg,var(--b) 40%,var(--c) 50%,var(--b) 60%) 0 0/300% 100%;animation:e-brilho 1.4s linear infinite}
+.e-esq .ft{aspect-ratio:4/3;border-radius:0}
+.e-esq .l1{height:22px;width:86%;border-radius:8px}
+.e-esq .l2{height:22px;width:58%;border-radius:8px;margin-top:-6px}
+.e-esq .an{display:flex;justify-content:space-between;align-items:center;background:none;animation:none;padding:6px 4px}
+.e-esq .an i{width:64px;height:64px;border-radius:50%}
+.e-esq .an i:nth-child(2){width:84px;height:84px}
+.e-esq .bl{height:132px}
+@keyframes e-brilho{to{background-position-x:-300%}}
+@media (prefers-reduced-motion:reduce){.e-esq>div,.e-esq .an i{animation:none}}
+
+/*
+ * Folha de detalhes do celular (EFolha.tsx): sobe do pé da tela ao tocar um marcador da foto, um anel ou
+ * uma carga. As cores são as mesmas dos modelos do celular (e-cel-foto.dc.html).
+ */
+.e-folha{--sup:#FFFFFF;--sub:#F7F6F6;--line:#DCDADB;--track:#E6E4E5;--ink:#252324;--ink2:#4A4748;--ink3:#666364;--sol:#8A5200;--bat:#0B7567;--carga:#1F5FD1;--ok:#176B3A;--aviso:#8A5200;--link:#1F5FD1;--fsol:#F4A433;--fbat:#17A08C;--fcarga:#2F6FDE;--okbg:#E2F3E9;--avbg:#FCEDD2;--mudo:#EEECED;
+  position:fixed;inset:auto 0 0 0;margin:0 auto;width:100%;max-width:520px;height:auto;max-height:88dvh;box-sizing:border-box;border:0;padding:0;border-radius:24px 24px 0 0;
+  background:var(--sup);color:var(--ink);font-family:Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow:hidden;box-shadow:0 -8px 40px rgba(0,0,0,.25);transition:transform .18s ease}
+.e-folha.dk{--sup:#232122;--sub:#2B292A;--line:#3A3738;--track:#333031;--ink:#F2F1F1;--ink2:#CFCCCD;--ink3:#A8A5A6;--sol:#F4A433;--bat:#3CCFB4;--carga:#7DB0FF;--ok:#5BD18B;--aviso:#F4A433;--link:#9CC2FF;--fsol:#F4A433;--fbat:#3CCFB4;--fcarga:#7DB0FF;--okbg:rgba(91,209,139,.16);--avbg:rgba(244,164,51,.18);--mudo:#333031}
+.e-folha[open]{display:flex;animation:e-folha-sobe .28s cubic-bezier(.2,.8,.2,1)}
+.e-folha::backdrop{background:rgba(18,17,18,.52);animation:e-folha-fundo .2s ease}
+@keyframes e-folha-sobe{from{transform:translateY(100%)}}
+@keyframes e-folha-fundo{from{opacity:0}}
+.e-folha .fo{display:flex;flex-direction:column;min-height:0;width:100%}
+.e-folha .px{flex:none;padding:8px 16px 12px;touch-action:none}
+.e-folha .px>i{display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
+.e-folha .tt{display:flex;align-items:flex-start;gap:10px}
+.e-folha .tt>div{flex:1;min-width:0}
+.e-folha h2{margin:0;font-family:Jost,sans-serif;font-size:22px;line-height:27px;font-weight:600}
+.e-folha .tt p{margin:2px 0 0;font-size:14px;line-height:19px;color:var(--ink2)}
+.e-folha .ch{flex:none;margin-top:4px;border-radius:999px;padding:3px 10px;font-size:12px;line-height:18px;font-weight:600;white-space:nowrap}
+.e-folha .x{flex:none;width:40px;height:40px;margin:-6px -6px 0 0;padding:0;border:0;border-radius:50%;background:var(--mudo);color:var(--ink2);display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.e-folha .x svg,.e-folha nav svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.e-folha .x:focus-visible,.e-folha nav a:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.e-folha .co{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 16px calc(14px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:16px}
+.e-folha .ri{display:flex;align-items:center;gap:18px}
+.e-folha .an{flex:none;width:104px;height:104px;border-radius:50%;padding:10px;box-sizing:border-box}
+.e-folha .an>div{width:100%;height:100%;border-radius:50%;background:var(--sup);display:flex;flex-direction:column;align-items:center;justify-content:center}
+.e-folha .an b{font-family:Jost,sans-serif;font-size:30px;line-height:32px;font-weight:600}
+.e-folha .an span{font-size:12px;line-height:15px;color:var(--ink3)}
+.e-folha dl{flex:1;min-width:0;margin:0;display:flex;flex-direction:column}
+.e-folha dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:7px 0;border-top:1px solid var(--line)}
+.e-folha dl>div:first-child{border-top:0}
+.e-folha dt{display:flex;align-items:center;gap:6px;font-size:13px;line-height:18px;color:var(--ink3)}
+.e-folha dt i{flex:none;width:8px;height:8px;border-radius:2px}
+.e-folha dd{margin:0;font-family:Jost,sans-serif;font-size:16px;line-height:20px;font-weight:600;text-align:right}
+.e-folha .rg{display:flex;flex-direction:column;gap:10px}
+.e-folha .rg .b{position:relative;height:12px;border-radius:6px;background:var(--track)}
+.e-folha .rg .b i{display:block;height:100%;border-radius:6px;background:var(--fbat)}
+.e-folha .rg .b u{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:1px;background:var(--ink)}
+.e-folha .rg p{margin:0;font-size:14px;line-height:20px;color:var(--ink2)}
+.e-folha .un{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.e-folha .un li{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:baseline}
+.e-folha .un .n{font-size:14px;line-height:19px;color:var(--ink2)}
+.e-folha .un small{margin-left:8px;font-size:12px;color:var(--ink3)}
+.e-folha .un b{font-family:Jost,sans-serif;font-size:16px;line-height:20px;font-weight:600}
+.e-folha .un .br{grid-column:1 / -1;height:6px;border-radius:3px;background:var(--track);overflow:hidden}
+.e-folha .un .br i{display:block;height:100%;border-radius:3px}
+.e-folha .tx{margin:0;font-size:14px;line-height:20px;color:var(--ink2)}
+.e-folha .cm{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.e-folha .cm button{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--sub);color:var(--ink3);font:600 16px/20px Inter,system-ui,sans-serif}
+.e-folha .nt{margin:-8px 0 0;font-size:13px;line-height:18px;color:var(--ink3)}
+.e-folha nav{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.e-folha nav a{display:flex;justify-content:space-between;align-items:center;min-height:48px;border-bottom:1px solid var(--line);color:var(--link);font-size:15px;line-height:20px;font-weight:500;text-decoration:none;-webkit-tap-highlight-color:transparent}
+.e-folha nav a:last-child{border-bottom:0}
+.e-folha nav svg{color:var(--ink3)}
+@media (prefers-reduced-motion:reduce){.e-folha[open],.e-folha::backdrop{animation:none}.e-folha{transition:none}}

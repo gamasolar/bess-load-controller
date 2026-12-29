@@ -139,7 +139,7 @@ export default function PumpHours({ slug }: { slug: string }) {
 
       {data && data.months.length > 0 && (
         <div className="cx-tablewrap">
-          <table className="cx-table">
+          <table className="cx-table cx-table-m">
             <caption className="cx-sub">Por mês, só com os dias de leitura completa.</caption>
             <thead>
               <tr>
@@ -155,11 +155,12 @@ export default function PumpHours({ slug }: { slug: string }) {
               {[...data.months].reverse().map((m) => (
                 <tr key={m.month}>
                   <th scope="row">{monthName(m.month)}{m.month === todayKey.slice(0, 7) ? " (até hoje)" : ""}</th>
-                  {loads.map((l) => <td key={l.key}><b>{h(m.loads[l.key]?.avgH)}</b> · {h(m.loads[l.key]?.medianH)}</td>)}
-                  {loads.map((l) => <td key={`on-${l.key}`}>{m.loads[l.key]?.daysOn ?? 0} · {h(m.loads[l.key]?.avgOnDaysH)}</td>)}
-                  <td>{main ? h(m.loads[main]?.startsPerDay) : "–"}</td>
-                  <td data-crit={m.batteryOffDays > 0 ? "true" : undefined}>{m.batteryOffDays}</td>
-                  <td>{m.validDays}{m.partialDays ? <span className="cx-mut"> (+{m.partialDays})</span> : null}</td>
+                  {/* data-th: o nome da coluna, que no celular aparece ao lado do valor (cada mês vira um cartão). */}
+                  {loads.map((l) => <td key={l.key} data-th={`${l.label}: média · mediana, h/dia`}><span><b>{h(m.loads[l.key]?.avgH)}</b> · {h(m.loads[l.key]?.medianH)}</span></td>)}
+                  {loads.map((l) => <td key={`on-${l.key}`} data-th={`${loads.length > 1 ? `${l.label}: dias` : "Dias"} ligada · h nesses dias`}><span>{m.loads[l.key]?.daysOn ?? 0} · {h(m.loads[l.key]?.avgOnDaysH)}</span></td>)}
+                  <td data-th="Partidas por dia">{main ? h(m.loads[main]?.startsPerDay) : "–"}</td>
+                  <td data-th="Bateria: dias desligada" data-crit={m.batteryOffDays > 0 ? "true" : undefined}>{m.batteryOffDays}</td>
+                  <td data-th="Dias completos"><span>{m.validDays}{m.partialDays ? <span className="cx-mut"> (+{m.partialDays})</span> : null}</span></td>
                 </tr>
               ))}
             </tbody>

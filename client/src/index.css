@@ -133,6 +133,27 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* Aplicativo instalado no celular: a página é desenhada na tela inteira (viewport-fit=cover), por baixo
+       do relógio, do entalhe e da câmera frontal. O conteúdo começa depois dessas áreas; fora do aplicativo
+       instalado elas valem zero e nada muda. */
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  /* Faixa escura atrás do relógio: no iPhone as letras da barra de status são sempre brancas
+     (black-translucent em index.html) e sumiam sobre o tema claro. */
+  body::before {
+    content: "";
+    position: fixed;
+    z-index: 60;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: env(safe-area-inset-top, 0px);
+    background: #373435;
+  }
+  .dark body::before {
+    background: #171617;
   }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),

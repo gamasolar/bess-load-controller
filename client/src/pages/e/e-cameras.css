@@ -76,6 +76,8 @@
 .cx .joystick.is-moving .joystick-ring{border-color:var(--brandedge)}
 .cx .joystick.is-moving .joystick-thumb{background:var(--brand);color:var(--onbrand);border-color:var(--brandedge)}
 .cx .joystick.is-moving .joystick-origin{background:var(--brandedge)}
+/* Sobre a imagem o círculo é sempre escuro e translúcido, nos dois temas. */
+.cx .cam-full .joystick{background:rgba(18,17,18,.45);color:#F2F1F1}
 .cam-full .joystick-ring,.cam-full .joystick-axis{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.4)}
 .cam-full .joystick-ring{background:none}
 .cam-full .joystick-thumb{background:rgba(18,17,18,.8);color:#F2F1F1;border-color:rgba(255,255,255,.5)}
@@ -148,6 +150,98 @@
 @media (max-width:420px){
   .cam-presets,.cam-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+/* Em tela cheia (ou com o celular deitado): atalhos das posições gravadas ao lado do selo, e as bordas do aparelho respeitadas. */
+.cam-quick{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.cam-quick::-webkit-scrollbar{display:none}
+.cam-quick button{flex:none;height:34px;padding:0 12px;border-radius:17px;background:rgba(18,17,18,.7)!important;color:#F2F1F1!important;font-size:13px;font-weight:600;white-space:nowrap}
+.cam-quick button:disabled{opacity:.5}
+.cam-stage[data-full="true"]{touch-action:none}
+.cam-stage[data-full="true"] .cam-hud{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+.cam-stage[data-full="true"] .cam-hud.top{padding-top:max(12px,env(safe-area-inset-top))}
+.cam-stage[data-full="true"] .cam-hud.bot{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.cam-stage[data-full="true"] .cam-full{left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+
+/*
+ * Tela cheia e celular deitado: comandos sem caixa escura. Só traço e letra brancos sobre a imagem, com um
+ * fio escuro por fora e sombra na letra, para ler tanto sobre céu claro quanto sobre mato escuro.
+ */
+.cam-stage[data-full="true"]{--fio:0 0 0 1px rgba(0,0,0,.4),inset 0 0 0 1px rgba(0,0,0,.3);--letra:0 0 2px rgba(0,0,0,.95),0 1px 4px rgba(0,0,0,.75)}
+.cam-stage[data-full="true"] .cam-hud.top{background:none}
+.cam-stage[data-full="true"] .cam-hud.bot{background:linear-gradient(rgba(18,17,18,0),rgba(18,17,18,.38))}
+.cam-stage[data-full="true"] .cam-hud svg,.cam-stage[data-full="true"] .cam-full svg{filter:drop-shadow(0 0 1.5px rgba(0,0,0,.95)) drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+.cam-stage[data-full="true"] .cam-tag{background:none;padding:0 2px;text-shadow:var(--letra)}
+.cam-stage[data-full="true"] .cam-tag small{color:#F2F1F1}
+.cam-stage[data-full="true"] .cam-say{text-shadow:var(--letra)}
+.cam-stage[data-full="true"] .cam-quick{gap:8px;padding:2px}
+.cam-stage[data-full="true"] .cam-quick button{background:none!important;border:1px solid rgba(255,255,255,.7)!important;box-shadow:var(--fio);text-shadow:var(--letra)}
+.cam-stage[data-full="true"] .cam-quick button:active{background:rgba(255,255,255,.22)!important}
+.cam-stage[data-full="true"] .cam-icon{background:none!important;border:1.5px solid rgba(255,255,255,.8)!important;border-radius:50%;box-shadow:var(--fio)}
+.cam-stage[data-full="true"] .cam-icon:hover,.cam-stage[data-full="true"] .cam-icon:active{background:rgba(255,255,255,.22)!important}
+.cam-stage[data-full="true"] .cam-icon:disabled{opacity:.45}
+.cam-stage[data-full="true"] .cam-full .cam-pairs{gap:14px}
+.cam-stage[data-full="true"] .cam-full .cam-pair{background:none;padding:0}
+.cam-stage[data-full="true"] .cam-full .cam-pair>span{width:auto;margin-right:2px;color:#FFFFFF;text-shadow:var(--letra)}
+.cam-stage[data-full="true"] .cam-full .cam-hold{background:none!important;border:1.5px solid rgba(255,255,255,.8)!important;border-radius:50%;box-shadow:var(--fio);color:#FFFFFF;text-shadow:var(--letra)}
+.cam-stage[data-full="true"] .cam-full .cam-hold[aria-pressed="true"]{background:#F4A433!important;border-color:#F4A433!important;color:#252324;text-shadow:none}
+.cam-stage[data-full="true"] .cam-full .cam-hold[aria-pressed="true"] svg{filter:none}
+.cam-stage[data-full="true"] .cam-full .cam-hold:disabled{opacity:.45}
+.cx .cam-stage[data-full="true"] .cam-full .joystick{background:none}
+.cam-stage[data-full="true"] .joystick-ring{background:none;border:1.5px solid rgba(255,255,255,.8);box-shadow:var(--fio)}
+.cam-stage[data-full="true"] .joystick-axis,.cam-stage[data-full="true"] .joystick-origin{display:none}
+.cam-stage[data-full="true"] .joystick-thumb{width:46px;height:46px;left:calc(50% - 23px);top:calc(50% - 23px);background:rgba(255,255,255,.16);border:1.5px solid #FFFFFF;color:#FFFFFF;box-shadow:var(--fio)}
+.cx .cam-stage[data-full="true"] .joystick.is-moving .joystick-thumb{background:#F4A433;border-color:#F4A433;color:#252324}
+.cx .cam-stage[data-full="true"] .joystick.is-moving .joystick-thumb svg{filter:none}
+
+/*
+ * Celular: console (ECameras.tsx põe .cam-main e .cam-console só abaixo de 760 px, com a câmera aberta).
+ * Vídeo de borda a borda, preso no alto; logo abaixo, as abas de comando. Trocar de aba não empurra a imagem,
+ * e o que for mais comprido (Ajustes) rola por baixo do vídeo.
+ */
+.cam-sr{position:absolute!important;width:1px;height:1px;padding:0!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.cx.cam-raiz{min-height:0}
+.cx-main.cam-main{max-width:520px;padding:0 0 12px;gap:0}
+.cam-console{--palco:56.25vw;display:flex;flex-direction:column;min-width:0}
+/* Imagem ampliada: o palco vai a 4:3 e o vídeo preenche, cortando as laterais. */
+.cam-console[data-ampliado="true"]{--palco:75vw}
+.cam-console[data-ampliado="true"] .cam-stage:not([data-full="true"]){aspect-ratio:4/3}
+.cam-console[data-ampliado="true"] .cam-stage:not([data-full="true"]) video,.cam-console[data-ampliado="true"] .cam-stage:not([data-full="true"]) video-stream-bess{object-fit:cover}
+.cam-console .cam-icon[aria-pressed="true"]{background:#F4A433!important;color:#252324!important}
+.cam-console .cam-stage:not([data-full="true"]){position:sticky;top:env(safe-area-inset-top,0px);z-index:30;border-radius:0;min-height:0;max-height:none}
+.cam-console .cam-tag b{font-weight:600}
+.cam-console .cam-pick{flex-wrap:nowrap;overflow-x:auto;padding:10px 16px 0;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.cam-console .cam-pick::-webkit-scrollbar{display:none}
+.cam-console .cam-pick button{flex:none;height:40px;padding:0 12px;font-size:13px}
+.cam-console .cam-pick .cam-todas{width:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;margin-left:auto}
+.cam-console>.cx-note{margin:10px 16px 0}
+.cam-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin:10px 16px 0;padding:3px;border-radius:14px;background:var(--well)}
+.cam-tabs button{height:42px;min-width:0;border-radius:11px;font-size:14px;font-weight:600;color:var(--mut)}
+.cam-tabs button[aria-selected="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.cam-panel{padding:12px 16px 0;display:grid;gap:12px}
+/* Mover: o círculo ocupa a altura que sobra na tela (de 132 a 230 px), para caber tudo sem rolar.
+   326 px = seletor de câmera, abas, zoom e foco, velocidade, menu de baixo e as folgas entre eles. */
+.cam-mover{--dial:clamp(132px,calc(100dvh - var(--palco) - 326px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)),230px);display:grid;justify-items:center;gap:12px}
+.cam-mover .joystick{width:var(--dial);height:var(--dial)}
+.cam-mover-lado{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;width:100%}
+.cam-mover-lado .cam-pairs{display:flex;gap:16px}
+.cam-mover-lado .cam-pair{display:grid;grid-template-columns:auto auto;gap:4px 6px}
+.cam-mover-lado .cam-pair>span{grid-column:1 / -1;width:auto;line-height:14px}
+.cam-mover-lado .cam-hold{width:48px;height:48px}
+.cam-mover-lado .cam-home{height:48px;padding:0 14px}
+.cam-panel>.cx-seg>button{flex:1;min-width:0;height:44px;padding:0 6px;font-size:14px}
+.cam-console .cam-presets,.cam-console .cam-tools{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cam-panel>.cam-card-acts{align-items:center;justify-content:space-between}
+.cam-panel>.cam-card-acts .cx-seg>button{height:44px;padding:0 14px;font-size:14px;border-radius:12px}
+.cam-panel section{display:grid;gap:12px;padding:16px 0 6px;border-top:1px solid var(--line)}
+.cam-panel section:first-child{border-top:0;padding-top:2px}
+.cam-panel section>h2{margin:0;font-family:Jost,sans-serif;font-size:19px;line-height:24px;font-weight:600}
+.cam-panel section>h2+.cx-sub{margin-top:-8px}
+.cam-console .cam-keys p:first-child{display:none}
+@media (max-width:349px){
+  .cam-mover-lado .cam-pairs{gap:12px}
+  .cam-mover-lado .cam-home{width:48px;padding:0;gap:0;justify-content:center;font-size:0!important}
+  .cam-tabs button{font-size:13px}
+}
+
 @media (prefers-reduced-motion:reduce){.cam-tag[data-tone="live"] i,.cam-spin{animation:none}}
 
 /* Controle deslizante com trilho visível nos dois temas (o estilo padrão do navegador some com o reset global). */

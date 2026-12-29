@@ -6,8 +6,9 @@
  * atributos e textos que mudaram são trocados no DOM, para as animações das linhas de energia não
  * reiniciarem a cada 10 s.
  *
- * Dois modos: página fluida (monitor), que ocupa a largura e rola normalmente; e artboard de largura fixa
- * (celular, scaleWidth), que é escalado pela largura da janela e cresce na altura conforme o conteúdo.
+ * O modelo ocupa a largura disponível e rola com a página, no monitor e no celular. (Até 24/12/2026 o
+ * desenho de celular era um quadro de 390 px escalado pela largura da janela: em aparelho mais estreito
+ * as letras encolhiam junto.)
  */
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { fill, morph } from "./dc-fill";
@@ -18,11 +19,9 @@ export interface DcViewProps {
   /** Conteúdo do .dc.html (de <helmet> até antes de </x-dc>). */
   source: string;
   vals: Record<string, unknown>;
-  /** Largura do artboard de celular (ex.: 390). Ausente: página fluida, sem escala. */
-  scaleWidth?: number;
 }
 
-export default function DcView({ source, vals, scaleWidth }: DcViewProps) {
+export default function DcView({ source, vals }: DcViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -53,7 +52,7 @@ export default function DcView({ source, vals, scaleWidth }: DcViewProps) {
     const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
     shadow.replaceChildren();
     const style = document.createElement("style");
-    style.textContent = `:host{display:block}\n.dc-stage{transform-origin:0 0}\n${parsed.css}`;
+    style.textContent = `:host{display:block}\n${parsed.css}`;
     const stage = document.createElement("div");
     stage.className = "dc-stage";
     shadow.append(style, stage);
@@ -67,30 +66,6 @@ export default function DcView({ source, vals, scaleWidth }: DcViewProps) {
     Array.from(next.childNodes).forEach((ch) => fill(ch, [vals]));
     morph(stage, next);
   }, [parsed, vals]);
-
-  // Artboard de celular: escala pela largura do espaço disponível; a altura acompanha o conteúdo.
-  useLayoutEffect(() => {
-    const host = hostRef.current, stage = stageRef.current;
-    if (!host || !stage) return;
-    if (!scaleWidth) {
-      stage.style.width = ""; stage.style.transform = ""; host.style.height = "";
-      return;
-    }
-    const apply = () => {
-      const s = host.clientWidth / scaleWidth;
-      const t = `scale(${s})`, h = `${Math.ceil(stage.offsetHeight * s)}px`;
-      stage.style.width = `${scaleWidth}px`;
-      if (stage.style.transform !== t) stage.style.transform = t;
-      if (host.style.height !== h) host.style.height = h;
-    };
-    apply();
-    // Fora do ciclo do observador: mexer na altura dentro dele faz o navegador acusar laço de medida.
-    let raf = 0;
-    const ro = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(apply); });
-    ro.observe(stage);
-    ro.observe(host);
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
-  }, [parsed, scaleWidth]);
 
   return <div ref={hostRef} style={{ position: "relative", overflow: "hidden" }} />;
 }
