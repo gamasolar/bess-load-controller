@@ -60,3 +60,15 @@ As seguintes variáveis **NÃO são necessárias** no deploy self-hosted e devem
 | `VITE_ANALYTICS_WEBSITE_ID` | Umami analytics |
 | `VITE_APP_LOGO` | Logo via CDN Manus |
 | `VITE_APP_TITLE` | Título gerenciado pelo Manus |
+
+## Agente de WhatsApp (cliente dono da planta, 23/12/2026)
+
+API em `server/agente-api.ts` (gama-agentes docs/14). O assistente do Helio lê o estado e dá ordens às
+cargas; quem liga e desliga é a guarda do Pi (v2.5+), que recebe a ordem em `/home/gama/ordem.json`.
+
+| Variável | Exemplo | Para quê |
+|---|---|---|
+| `AGENTE_API_KEY` | (segredo, cabeçalho `apikey`) | Sem ela `/api/agente/v1/*` responde 503 |
+| `AGENTE_SITES_POR_CONTATO` | `<uuid do contato na agenda>:piscinao,barragem` | Quais plantas cada contato vê e comanda (`;` separa contatos) |
+| `PI_HOSTS` | `barragem=192.168.88.248,piscinao=192.168.89.253` | Onde ler o estado e gravar a ordem (ssh `gama@host`) |
+| `PI_SSH_KEY` | `/home/gama/.ssh/id_bess_pi` (padrão) | Chave do ssh aos Pis |
