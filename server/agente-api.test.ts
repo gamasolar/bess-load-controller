@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type CanalPi,
@@ -11,6 +13,7 @@ import {
   darOrdem,
   descreverEstado,
   escutarAgente,
+  estadoDaCarga,
   listarSites,
   parseLeituraPi,
   parseLinhaGuarda,
@@ -155,7 +158,7 @@ describe("serviço com Pi falso", () => {
     process.env.AGENTE_SITES_POR_CONTATO = envAntes;
   });
 
-  function montar(opcoes: { confirma?: boolean; situacao?: string; registrarFalha?: boolean } = {}) {
+  function montar(opcoes: { confirma?: boolean; situacao?: string; registrarFalha?: boolean; semRele?: boolean } = {}) {
     let ordens: Partial<Record<"bombas" | "pocos", OrdemPi>> = {};
     let estadoOrdens: LeituraPi["estadoOrdens"] = {};
     let estadoEm: string | null = null;
@@ -165,7 +168,9 @@ describe("serviço com Pi falso", () => {
     const pi: CanalPi = {
       async ler(slug) {
         if (slug !== "barragem") throw new Error("ssh: sem rota");
-        return { ...parseLeituraPi(saidaBarragem), ordens, estadoOrdens, estadoEm };
+        const l = parseLeituraPi(saidaBarragem);
+        if (opcoes.semRele && l.linha) l.linha = { ...l.linha, releRespondeu: false };
+        return { ...l, ordens, estadoOrdens, estadoEm };
       },
       async gravarOrdens(_slug, o) {
         gravadas.push(o);
@@ -220,6 +225,14 @@ describe("serviço com Pi falso", () => {
     expect(gravadas).toHaveLength(1);
     expect(registros).toHaveLength(1);
     expect(avisos[0]).toContain("desligar bombas até amanhã às 06:00");
+  });
+
+  it("relé sem resposta: a resposta da ordem não repete o ON pedido pela guarda", async () => {
+    const { deps } = montar({ semRele: true });
+    const r = await darOrdem(deps, { contato: "daniel", site: "barragem", carga: "bombas", acao: "desligar", prazo: "nova-ordem", por: "D" });
+    expect(r.estadoAgora).toBe("NAO_CONFIRMADO");
+    const a = await darOrdem(deps, { contato: "daniel", site: "barragem", carga: "pocos", acao: "automatico", por: "D" });
+    expect(a.estadoAgora).toBe("NAO_CONFIRMADO");
   });
 
   it("guarda que não confirma: ordem gravada, resposta diz que falta confirmar", async () => {
@@ -292,25 +305,61 @@ describe("relé sem resposta", () => {
     expect(d.cargas[0]).toMatchObject({ estado: "NAO_CONFIRMADO", pedidoPelaGuarda: "ON" });
     expect(d.guarda).toMatchObject({ releRespondeu: false, aviso: expect.stringContaining("relé") });
   });
+  it("sem linha da guarda o estado fica nulo, não NAO_CONFIRMADO", () => {
+    expect(estadoDaCarga(null, "pocos")).toBeNull();
+    const l = parseLeituraPi(saidaBarragem);
+    l.linha = null;
+    expect(descreverEstado({ id: 1, slug: "barragem", name: "B" }, l, null, {}).cargas[0].estado).toBeNull();
+  });
 });
 
 describe("segundo endereço só com a API do agente", () => {
-  it("responde a API e nada do resto; endereço inexistente tenta de novo sem derrubar", async () => {
+  const portaLivre = () =>
+    new Promise<number>((ok) => {
+      const t = createServer();
+      t.listen(0, "127.0.0.1", () => {
+        const p = (t.address() as AddressInfo).port;
+        t.close(() => ok(p));
+      });
+    });
+  it("responde a API e nada do resto; JSON ruim volta em JSON; endereço inexistente tenta de novo", async () => {
+    const chaveAntes = process.env.AGENTE_API_KEY;
     const logs: string[] = [];
-    const porta = 39000 + Math.floor(Math.random() * 1000);
+    const porta = await portaLivre();
     const deps = (() => ({})) as unknown as () => DepsAgente;
-    const a = escutarAgente("127.0.0.1", porta, deps, { log: (m) => logs.push(m) });
+    let noAr!: () => void;
+    const pronto = new Promise<void>((r) => (noAr = r));
+    const a = escutarAgente("127.0.0.1", porta, deps, { esperaMs: 20, log: (m) => logs.push(m), aoEscutar: () => noAr() });
     const ruim = escutarAgente("192.0.2.123", porta, deps, { esperaMs: 20, log: (m) => logs.push(m) });
     try {
-      await new Promise((r) => setTimeout(r, 150));
-      delete process.env.AGENTE_API_KEY;
-      expect((await fetch(`http://127.0.0.1:${porta}/api/agente/v1/sites?contato=x`)).status).toBe(503);
-      expect((await fetch(`http://127.0.0.1:${porta}/`)).status).toBe(404);
-      expect((await fetch(`http://127.0.0.1:${porta}/api/trpc/x`)).status).toBe(404);
+      await pronto;
+      process.env.AGENTE_API_KEY = "k";
+      const base = `http://127.0.0.1:${porta}`;
+      expect((await fetch(`${base}/api/agente/v1/sites?contato=x`)).status).toBe(401);
+      expect((await fetch(`${base}/`)).status).toBe(404);
+      expect((await fetch(`${base}/api/trpc/x`)).status).toBe(404);
+      const r = await fetch(`${base}/api/agente/v1/ordens`, { method: "POST", headers: { "content-type": "application/json" }, body: "{ruim" });
+      expect(r.status).toBe(400);
+      expect(await r.json()).toEqual({ erro: "pedido inválido" });
+      await new Promise((ok) => setTimeout(ok, 80));
       expect(logs.filter((m) => m.includes("192.0.2.123")).length).toBeGreaterThan(1);
     } finally {
       a.fechar();
       ruim.fechar();
+      if (chaveAntes === undefined) delete process.env.AGENTE_API_KEY;
+      else process.env.AGENTE_API_KEY = chaveAntes;
     }
+  });
+  it("fechar antes de subir não deixa a porta presa", async () => {
+    const porta = await portaLivre();
+    const a = escutarAgente("127.0.0.1", porta, (() => ({})) as unknown as () => DepsAgente, { log: () => {} });
+    a.fechar();
+    await new Promise((ok) => setTimeout(ok, 50));
+    const livre = await new Promise<boolean>((ok) => {
+      const t = createServer();
+      t.once("error", () => ok(false));
+      t.listen(porta, "127.0.0.1", () => t.close(() => ok(true)));
+    });
+    expect(livre).toBe(true);
   });
 });

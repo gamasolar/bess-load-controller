@@ -148,11 +148,20 @@ async function startServer() {
   const host = process.env.LISTEN_HOST?.trim() || "127.0.0.1";
   // Segundo endereço só com a API do agente (ex. 172.20.0.1, a ponte do Docker do Helios): o contêiner
   // do assistente não alcança 127.0.0.1 do host. Só /api/agente/v1/* (com apikey); nada do painel.
+  // Sobe depois do painel, e nunca num endereço que o painel já cobre (curinga ou o mesmo): a
+  // disputa pela porta derrubaria o painel.
   const hostAgente = process.env.AGENTE_LISTEN_HOST?.trim();
-  if (hostAgente) escutarAgente(hostAgente, port, depsAgente);
+  const curinga = ["0.0.0.0", "::", "[::]"].includes(host);
 
   server.listen(port, host, () => {
     console.log(`Server running on http://${host}:${port}/`);
+    if (hostAgente && !curinga && hostAgente !== host) {
+      if (port !== preferredPort)
+        console.warn(`[Agente] painel na porta ${port}, não na ${preferredPort}: o ufw e o BESS_URL do Helios apontam para a ${preferredPort}`);
+      escutarAgente(hostAgente, port, depsAgente);
+    } else if (hostAgente) {
+      console.log(`[Agente] AGENTE_LISTEN_HOST=${hostAgente} já coberto por LISTEN_HOST=${host}; sem segundo servidor`);
+    }
     // Leitura da FusionSolar + control-engine (v2). O laço v1 (startAutoFetch), que só
     // comandava a automação antiga por MQTT, saiu em 24/12/2026 junto com ela; por isso
     // USE_MVP_V2_CONTROL não escolhe mais nada.
