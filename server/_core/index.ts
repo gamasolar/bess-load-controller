@@ -24,9 +24,10 @@ import { canalSsh, type DepsAgente, escutarAgente, parsePiHosts, registerAgenteR
 import { getCameraStreamer, isCameraStreamingEnabled } from "../camera-stream";
 import { listCameras } from "../camera-store";
 import { getLiveSnapshot, startSmartloggerLive } from "../smartlogger-live";
-import { startWaveshareLive, sweepWaveshareAlarms, isWaveshareLiveEnabled, getRelayLive, redeAuxInput } from "../waveshare-live";
+import { startWaveshareLive, sweepWaveshareAlarms, isWaveshareLiveEnabled, getRelayLive, redeAuxInput, hasWaveshareController, ALARM_TYPE_RELE_OFFLINE } from "../waveshare-live";
 import { getControllerRule, startControllerRuleLive } from "../controller-rule";
-import { getControllerRelay, relayAsLive, startControllerRelayLive } from "../controller-relay";
+import { getControllerRelay, parseRelayHosts, relayAsLive, startControllerRelayLive } from "../controller-relay";
+import { createControllerRelaySweep, isControllerRelayAlertEnabled } from "../controller-relay-alarm";
 import { ALARM_POCOS_SEM_CONSUMO, createPocosSweep, isPocosAlertEnabled } from "../pocos-alarm";
 
 function getStorageRoot(): string {
@@ -318,6 +319,35 @@ async function startServer() {
     // faixa antiga do banco onde quem comanda é o Pi. Sem CONTROLLER_RULE_HOSTS não faz nada.
     startControllerRuleLive();
     startControllerRelayLive();
+    // Relé lido pelo controlador da usina (Pi) sem leitura direta: RELE_OFFLINE quando o Pi não lê o relé
+    // ou não responde por 30 min (ver controller-relay-alarm.ts). Só observa e avisa.
+    // CONTROLLER_RELAY_ALERT=off desliga.
+    const relaySlugs = () => parseRelayHosts(process.env.CONTROLLER_RELAY_HOSTS)
+      .map((h) => h.slug).filter((slug) => !hasWaveshareController(slug));
+    if (isControllerRelayAlertEnabled() && relaySlugs().length > 0) {
+      const sweepRelay = createControllerRelaySweep({
+        listSites: async () => (await getAllSites()).map((x) => ({ id: x.id, slug: x.slug, name: x.name })),
+        slugs: relaySlugs,
+        live: (slug) => getControllerRelay(slug),
+        listOpen: async (siteId) => (await getActiveAlarms(siteId)).map((a) => a.type),
+        open: async (siteId, d) => { await openAlarmIfMissing(siteId, "CRITICAL", ALARM_TYPE_RELE_OFFLINE, d); },
+        close: async (siteId) => { await closeAlarmsByType(ALARM_TYPE_RELE_OFFLINE, siteId); },
+        event: async (siteId, type, d) => { await addEvent(siteId, type, d); },
+        notify: async (siteName, d) => {
+          try { await notifyOwner({ title: `⚠️ ALARME CRÍTICO — ${siteName}`, content: d }); } catch { /* canal de saída é opcional */ }
+        },
+      });
+      const runRelay = async () => {
+        try {
+          const r = await sweepRelay();
+          if (r.opened || r.closed) console.log("[ControllerRelayAlarm]", JSON.stringify(r));
+        } catch (e) {
+          console.warn("[ControllerRelayAlarm] erro:", e instanceof Error ? e.message : e);
+        }
+      };
+      setTimeout(() => { void runRelay(); setInterval(() => void runRelay(), 30_000); }, 35_000);
+      console.log(`[Boot] Alarme do relé lido pelo controlador ativo (${relaySlugs().join(", ")}): RELE_OFFLINE após 30 min sem leitura.`);
+    }
     // SUPERVISÃO do relé Waveshare (braço atuador da bomba) — Fase 1 do Caminho 2.
     // Só leitura: estado do relé + retorno do contator para a tela e os alarmes
     // RELE_OFFLINE / DIVERGENCIA_RETORNO. Não comanda nada. WAVESHARE_LIVE=off desliga.
