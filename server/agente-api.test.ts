@@ -9,6 +9,8 @@ import {
   aplicarOrdem,
   chaveConfere,
   darOrdem,
+  descreverEstado,
+  escutarAgente,
   listarSites,
   parseLeituraPi,
   parseLinhaGuarda,
@@ -83,6 +85,11 @@ describe("regra da ordem", () => {
     expect(() => aplicarOrdem(baixa, { carga: "bombas", acao: "ligar", por: "D" }, agora, "o4")).toThrow(/piso de 25/);
     const sem = { ...leitura(), linha: { ...leitura().linha!, soc: null } };
     expect(() => aplicarOrdem(sem, { carga: "pocos", acao: "ligar", por: "D" }, agora, "o5")).toThrow(/sem leitura/);
+  });
+  it("relé sem resposta: ligar é recusado, desligar continua valendo", () => {
+    const semRele = { ...leitura(), linha: { ...leitura().linha!, releRespondeu: false } };
+    expect(() => aplicarOrdem(semRele, { carga: "pocos", acao: "ligar", por: "D" }, agora, "r1")).toThrow(/não está conseguindo falar com o relé/);
+    expect(aplicarOrdem(semRele, { carga: "pocos", acao: "desligar", prazo: "nova-ordem", por: "D" }, agora, "r2").ordem?.acao).toBe("desligar");
   });
   it("automático tira só a ordem daquela carga", () => {
     const l = leitura();
@@ -268,5 +275,42 @@ describe("serviço com Pi falso", () => {
     ]);
     const ultima = gravadas.at(-1) as Record<string, OrdemPi>;
     expect(Object.keys(ultima).sort()).toEqual(["bombas", "pocos"]);
+  });
+});
+
+describe("relé sem resposta", () => {
+  const linhaSemRele =
+    "2026-12-30 12:37:22,94.5,ON,P:-,?,?,modo: automático | pocos: mantém; relé: [Errno 113] No route to host";
+  it("a linha diz se a guarda leu o relé", () => {
+    expect(parseLinhaGuarda(linhaSemRele, ["pocos"])?.releRespondeu).toBe(false);
+    expect(parseLinhaGuarda("2026-12-30 12:41:51,94.0,ON/ON,B:ARMA P:ARMA,11,11,ok", ["bombas", "pocos"])?.releRespondeu).toBe(true);
+  });
+  it("o estado vira NAO_CONFIRMADO e o pedido da guarda fica à parte", () => {
+    const l = parseLeituraPi(saidaBarragem);
+    l.linha = parseLinhaGuarda(linhaSemRele.replace(",ON,", ",ON/ON,"), ["bombas", "pocos"]);
+    const d = descreverEstado({ id: 1, slug: "barragem", name: "B" }, l, null, {});
+    expect(d.cargas[0]).toMatchObject({ estado: "NAO_CONFIRMADO", pedidoPelaGuarda: "ON" });
+    expect(d.guarda).toMatchObject({ releRespondeu: false, aviso: expect.stringContaining("relé") });
+  });
+});
+
+describe("segundo endereço só com a API do agente", () => {
+  it("responde a API e nada do resto; endereço inexistente tenta de novo sem derrubar", async () => {
+    const logs: string[] = [];
+    const porta = 39000 + Math.floor(Math.random() * 1000);
+    const deps = (() => ({})) as unknown as () => DepsAgente;
+    const a = escutarAgente("127.0.0.1", porta, deps, { log: (m) => logs.push(m) });
+    const ruim = escutarAgente("192.0.2.123", porta, deps, { esperaMs: 20, log: (m) => logs.push(m) });
+    try {
+      await new Promise((r) => setTimeout(r, 150));
+      delete process.env.AGENTE_API_KEY;
+      expect((await fetch(`http://127.0.0.1:${porta}/api/agente/v1/sites?contato=x`)).status).toBe(503);
+      expect((await fetch(`http://127.0.0.1:${porta}/`)).status).toBe(404);
+      expect((await fetch(`http://127.0.0.1:${porta}/api/trpc/x`)).status).toBe(404);
+      expect(logs.filter((m) => m.includes("192.0.2.123")).length).toBeGreaterThan(1);
+    } finally {
+      a.fechar();
+      ruim.fechar();
+    }
   });
 });

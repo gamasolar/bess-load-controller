@@ -20,7 +20,7 @@ import { getSiteRuntimeState } from "../control-engine";
 import { notifyOwner } from "./notification";
 import { registerCameraRoutes } from "../camera-routes";
 import { registerManualRoutes } from "../manuals-routes";
-import { canalSsh, parsePiHosts, registerAgenteRoutes } from "../agente-api";
+import { canalSsh, type DepsAgente, escutarAgente, parsePiHosts, registerAgenteRoutes } from "../agente-api";
 import { getCameraStreamer, isCameraStreamingEnabled } from "../camera-stream";
 import { listCameras } from "../camera-store";
 import { getLiveSnapshot, startSmartloggerLive } from "../smartlogger-live";
@@ -81,7 +81,7 @@ async function startServer() {
   registerManualRoutes(app, getStorageRoot());
 
   // Agente de WhatsApp (cliente dono da planta): estado e ordens às cargas pela guarda do Pi
-  registerAgenteRoutes(app, () => ({
+  const depsAgente = (): DepsAgente => ({
     pi: canalSsh(parsePiHosts(process.env.PI_HOSTS)),
     sites: async () => (await getAllSites()).map((s) => ({ id: s.id, slug: s.slug, name: s.name })),
     extras: async (site) => {
@@ -117,7 +117,8 @@ async function startServer() {
     avisar: async (titulo, texto) => {
       await notifyOwner({ title: titulo, content: texto });
     },
-  }));
+  });
+  registerAgenteRoutes(app, depsAgente);
 
   // tRPC API
   app.use(
@@ -145,6 +146,11 @@ async function startServer() {
   // Só no endereço local: quem chega de fora passa pelo nginx (127.0.0.1:80 → 3010) e pelo
   // Cloudflare Access. LISTEN_HOST permite outro endereço se um dia for preciso.
   const host = process.env.LISTEN_HOST?.trim() || "127.0.0.1";
+  // Segundo endereço só com a API do agente (ex. 172.20.0.1, a ponte do Docker do Helios): o contêiner
+  // do assistente não alcança 127.0.0.1 do host. Só /api/agente/v1/* (com apikey); nada do painel.
+  const hostAgente = process.env.AGENTE_LISTEN_HOST?.trim();
+  if (hostAgente) escutarAgente(hostAgente, port, depsAgente);
+
   server.listen(port, host, () => {
     console.log(`Server running on http://${host}:${port}/`);
     // Leitura da FusionSolar + control-engine (v2). O laço v1 (startAutoFetch), que só
