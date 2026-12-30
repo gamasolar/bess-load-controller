@@ -21,7 +21,8 @@ import { execFile } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import type { Express, Request, Response } from "express";
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import { createServer, type Server } from "node:http";
 import { z } from "zod";
 
 export type Carga = "bombas" | "pocos";
@@ -40,6 +41,8 @@ export interface LinhaGuarda {
   soc: number | null;
   /** estado de cada carga ativa, na ordem da guarda (bombas antes dos poços) */
   estados: Partial<Record<Carga, "ON" | "OFF">>;
+  /** a guarda leu o relé neste ciclo? Sem isso, "estados" é só o que ela pediu, não o que o relé fez */
+  releRespondeu: boolean;
   motivo: string;
 }
 
@@ -117,7 +120,14 @@ export function parseLinhaGuarda(linha: string, cargas: Carga[]): LinhaGuarda | 
     const c = cargas[i];
     if (c && (e === "ON" || e === "OFF")) estados[c] = e;
   });
-  return { hora: p[0], soc: Number.isFinite(soc) ? soc : null, estados, motivo: p.slice(6).join(",") };
+  const releRespondeu = p[4] !== "" && p[4] !== "?";
+  return { hora: p[0], soc: Number.isFinite(soc) ? soc : null, estados, releRespondeu, motivo: p.slice(6).join(",") };
+}
+
+/** Estado de uma carga como o agente deve contar: o pedido da guarda só vale se ela leu o relé no ciclo. */
+export function estadoDaCarga(linha: LinhaGuarda | null | undefined, c: Carga): "ON" | "OFF" | "NAO_CONFIRMADO" | null {
+  if (!linha) return null;
+  return linha.releRespondeu ? linha.estados[c] ?? null : "NAO_CONFIRMADO";
 }
 
 function jsonOuNada(texto: string): unknown {
@@ -228,6 +238,12 @@ export function aplicarOrdem(
       throw new ErroOrdem(
         409,
         "as bombas estão fora do automático no local (modo manual, ex. poço ou reservatório baixo): não ligam por ordem; a equipe precisa voltar o modo",
+      );
+    // desligar segue valendo (o relé abre sozinho sem a guarda); ligar sem relé não teria efeito
+    if (leitura.linha && !leitura.linha.releRespondeu)
+      throw new ErroOrdem(
+        409,
+        "a guarda desta planta não está conseguindo falar com o relé agora: a ordem de ligar não teria efeito; a equipe precisa ver a rede do relé no local",
       );
     const soc = leitura.linha?.soc ?? null;
     if (soc === null) throw new ErroOrdem(409, "sem leitura de SOC da bateria agora; não dá para ligar com segurança");
@@ -358,7 +374,9 @@ export function descreverEstado(site: SiteBasico, leitura: LeituraPi | null, err
         return {
           carga: c,
           nome: ROTULO_CARGA[c],
-          estado: leitura.linha?.estados[c] ?? null,
+          // Relé sem resposta: o relé abre sozinho quando o Flash ON vence, então "ON" não é confiável.
+          estado: estadoDaCarga(leitura.linha, c),
+          pedidoPelaGuarda: leitura.linha?.estados[c] ?? null,
           regra: { ligaEm: regra.liga, desligaEm: regra.desliga, janela: `${regra.ini}–${regra.fim}` },
           ordem: leitura.ordens[c] ?? null,
           situacaoOrdem: est ? { situacao: est.situacao, motivo: est.motivo ?? null } : null,
@@ -373,6 +391,15 @@ export function descreverEstado(site: SiteBasico, leitura: LeituraPi | null, err
           rodando: leitura.ativa,
           aceitaOrdens: leitura.aceitaOrdens,
           modoManualDasBombas: leitura.manual,
+          releRespondeu: leitura.linha?.releRespondeu ?? null,
+          ...(leitura.linha && !leitura.linha.releRespondeu
+            ? {
+                aviso:
+                  "A guarda não está conseguindo falar com o relé desta planta. O estado real das cargas não está " +
+                  "confirmado (sem a guarda, o relé desliga sozinho em até 5 min) e ordens de ligar não teriam efeito. " +
+                  "A equipe da Gama precisa ver a rede do relé no local.",
+              }
+            : {}),
           socNaGuarda: leitura.linha?.soc ?? null,
           ultimoCiclo: leitura.linha?.hora ?? null,
           motivo: leitura.linha?.motivo ?? null,
@@ -430,7 +457,7 @@ export async function darOrdem(deps: DepsAgente, pedido: z.infer<typeof esquemaP
   if (r0.nadaAMudar)
     return {
       ok: true, confirmada: true, resumo: `${ROTULO_CARGA[pedido.carga]} já estava no automático`, ordem: null,
-      estadoAgora: r0.leitura.linha?.estados[pedido.carga] ?? null, situacao: "automatico", motivo: r0.leitura.linha?.motivo ?? null,
+      estadoAgora: estadoDaCarga(r0.leitura.linha, pedido.carga), situacao: "automatico", motivo: r0.leitura.linha?.motivo ?? null,
     };
   // A ordem já está no Pi e vai valer: falha ao registrar ou avisar não vira erro para quem pediu.
   await deps
@@ -461,7 +488,7 @@ export async function darOrdem(deps: DepsAgente, pedido: z.infer<typeof esquemaP
           confirmada: !recusada,
           resumo,
           ordem,
-          estadoAgora: ultima.linha?.estados[pedido.carga] ?? null,
+          estadoAgora: estadoDaCarga(ultima.linha, pedido.carga),
           situacao: est?.situacao ?? (ordem ? null : "automatico"),
           motivo: recusada
             ? "a guarda do Pi não aceitou a ordem (inválida); nada mudou, avisar a equipe"
@@ -476,7 +503,7 @@ export async function darOrdem(deps: DepsAgente, pedido: z.infer<typeof esquemaP
     confirmada: false,
     resumo,
     ordem,
-    estadoAgora: ultima?.linha?.estados[pedido.carga] ?? null,
+    estadoAgora: estadoDaCarga(ultima?.linha, pedido.carga),
     situacao: null,
     motivo: "a ordem foi gravada no Pi, mas a guarda ainda não confirmou; conferir de novo em 1 min",
   };
@@ -524,4 +551,68 @@ export function registerAgenteRoutes(app: Express, deps: () => DepsAgente): void
       falha(res, e);
     }
   });
+}
+
+/**
+ * Servidor à parte, só com a API do agente, num endereço que o contêiner do assistente alcança
+ * (AGENTE_LISTEN_HOST, ex. 172.20.0.1 = ponte do Docker do Helios). O painel continua só em 127.0.0.1.
+ * Só tenta de novo (a cada 30 s) quando o endereço ainda não existe (Docker sobe depois do painel no
+ * boot); outros erros de bind só são registrados. Erros depois de no ar só vão ao log.
+ */
+export function escutarAgente(
+  host: string,
+  porta: number,
+  deps: () => DepsAgente,
+  opcoes: { esperaMs?: number; log?: (m: string) => void; aoEscutar?: () => void } = {},
+): { fechar: () => void } {
+  const log = opcoes.log ?? ((m: string) => console.log(m));
+  const app = express();
+  app.disable("x-powered-by");
+  app.use("/api/agente", express.json({ limit: "16kb" }));
+  registerAgenteRoutes(app, deps);
+  app.use((_req: Request, res: Response) => {
+    res.status(404).json({ erro: "não encontrado" });
+  });
+  // JSON malformado ou grande demais: resposta em JSON, nunca a página de erro do Express
+  app.use((e: { status?: number; type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+    const status = e?.status === 413 ? 413 : e?.status && e.status >= 400 && e.status < 500 ? e.status : 500;
+    res.status(status).json({ erro: status === 500 ? "erro interno" : "pedido inválido" });
+  });
+  let fechado = false;
+  let timer: NodeJS.Timeout | null = null;
+  let servidor: Server | null = null;
+  const tentar = () => {
+    if (fechado) return;
+    const s = createServer(app);
+    const aoFalharBind = (e: NodeJS.ErrnoException) => {
+      s.close();
+      if (fechado) return;
+      if (e.code === "EADDRNOTAVAIL") {
+        log(`[Agente] ${host} ainda não existe neste host; nova tentativa em 30 s`);
+        timer = setTimeout(tentar, opcoes.esperaMs ?? 30_000);
+      } else {
+        log(`[Agente] não deu para escutar em ${host}:${porta} (${e.code ?? e.message}); API do agente fora desse endereço`);
+      }
+    };
+    s.once("error", aoFalharBind);
+    s.listen(porta, host, () => {
+      s.off("error", aoFalharBind);
+      if (fechado) {
+        s.close();
+        return;
+      }
+      s.on("error", (e: NodeJS.ErrnoException) => log(`[Agente] erro no servidor de ${host}: ${e.code ?? e.message}`));
+      servidor = s;
+      log(`[Agente] API do agente também em http://${host}:${porta}/api/agente/v1`);
+      opcoes.aoEscutar?.();
+    });
+  };
+  tentar();
+  return {
+    fechar: () => {
+      fechado = true;
+      if (timer) clearTimeout(timer);
+      servidor?.close();
+    },
+  };
 }
