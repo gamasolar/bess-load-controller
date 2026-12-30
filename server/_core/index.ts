@@ -21,7 +21,6 @@ import { notifyOwner } from "./notification";
 import { registerCameraRoutes } from "../camera-routes";
 import { registerManualRoutes } from "../manuals-routes";
 import { canalSsh, parsePiHosts, registerAgenteRoutes } from "../agente-api";
-import { getLiveSnapshot } from "../smartlogger-live";
 import { getCameraStreamer, isCameraStreamingEnabled } from "../camera-stream";
 import { listCameras } from "../camera-store";
 import { getLiveSnapshot, startSmartloggerLive } from "../smartlogger-live";
