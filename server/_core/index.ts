@@ -14,12 +14,13 @@ import { startPumpDailyJob } from "../pump-daily-job";
 import { getFusionSolarClient, isFusionSolarConfigured, setRawKpiListener } from "../fusionsolar";
 import { captureFusionSolarKpi, isTelemetryCaptureEnabled } from "../telemetry-capture";
 import { HUAWEI_ALARM_FIRST_DELAY_MS, HUAWEI_ALARM_INTERVAL_MS, isHuaweiAlarmPollingEnabled, sweepHuaweiAlarms } from "../huawei-alarms";
-import { addEvent, closeAlarmsByType, getActiveAlarms, getAllSites, getReadings, openAlarmIfMissing } from "../db";
+import { addEvent, closeAlarmsByType, getActiveAlarms, getAllSites, getReadings, openAlarmIfMissing, recordAction } from "../db";
 import { energyAlarmConfigFromEnv, isEnergyAlertsEnabled, sweepEnergyAlarms } from "../energy-alarm";
 import { getSiteRuntimeState } from "../control-engine";
 import { notifyOwner } from "./notification";
 import { registerCameraRoutes } from "../camera-routes";
 import { registerManualRoutes } from "../manuals-routes";
+import { canalSsh, type DepsAgente, escutarAgente, parsePiHosts, registerAgenteRoutes } from "../agente-api";
 import { getCameraStreamer, isCameraStreamingEnabled } from "../camera-stream";
 import { listCameras } from "../camera-store";
 import { getLiveSnapshot, startSmartloggerLive } from "../smartlogger-live";
@@ -80,6 +81,46 @@ async function startServer() {
   // Biblioteca de manuais: serve o PDF por id, com login
   registerManualRoutes(app, getStorageRoot());
 
+  // Agente de WhatsApp (cliente dono da planta): estado e ordens às cargas pela guarda do Pi
+  const depsAgente = (): DepsAgente => ({
+    pi: canalSsh(parsePiHosts(process.env.PI_HOSTS)),
+    sites: async () => (await getAllSites()).map((s) => ({ id: s.id, slug: s.slug, name: s.name })),
+    extras: async (site) => {
+      const live = getLiveSnapshot(site.slug);
+      const fresco = live?.ok && Date.now() - live.readAt.getTime() < 5 * 60_000;
+      const alarmes = await getActiveAlarms(site.id);
+      return {
+        leituraDireta: fresco
+          ? {
+              lidaEm: live.readAt.toISOString(),
+              socPct: live.values.soc ?? null,
+              bateriaKw: live.values.essPowerKw ?? null,
+              bateriaSinal: "positivo = descarregando",
+              solarKw: live.values.pvPowerKw ?? null,
+              cargaKw: live.values.loadKw ?? null,
+              energiaDisponivelKwh: live.values.dischargeableKwh ?? null,
+            }
+          : null,
+        alarmesAbertos: alarmes.slice(0, 10).map((a) => ({
+          gravidade: a.severity, tipo: a.type, descricao: a.description, desde: a.openedAt,
+        })),
+      };
+    },
+    registrar: async (site, o) => {
+      const acao = o.acao === "ligar" ? "TURN_ON" : o.acao === "desligar" ? "TURN_OFF" : "MODE_CHANGE";
+      await recordAction({
+        siteId: site.id, source: "MANUAL", action: acao, socAtTime: o.soc,
+        reason: `Ordem pelo WhatsApp: ${o.resumo} (${o.por})`,
+        metadata: { canal: "whatsapp", carga: o.carga, ordemId: o.id, userName: o.por },
+      });
+      await addEvent(site.id, "ORDEM_REMOTA", `Ordem pelo WhatsApp: ${o.resumo} — ${o.por}`);
+    },
+    avisar: async (titulo, texto) => {
+      await notifyOwner({ title: titulo, content: texto });
+    },
+  });
+  registerAgenteRoutes(app, depsAgente);
+
   // tRPC API
   app.use(
     "/api/trpc",
@@ -106,8 +147,22 @@ async function startServer() {
   // Só no endereço local: quem chega de fora passa pelo nginx (127.0.0.1:80 → 3010) e pelo
   // Cloudflare Access. LISTEN_HOST permite outro endereço se um dia for preciso.
   const host = process.env.LISTEN_HOST?.trim() || "127.0.0.1";
+  // Segundo endereço só com a API do agente (ex. 172.20.0.1, a ponte do Docker do Helios): o contêiner
+  // do assistente não alcança 127.0.0.1 do host. Só /api/agente/v1/* (com apikey); nada do painel.
+  // Sobe depois do painel, e nunca num endereço que o painel já cobre (curinga ou o mesmo): a
+  // disputa pela porta derrubaria o painel.
+  const hostAgente = process.env.AGENTE_LISTEN_HOST?.trim();
+  const curinga = ["0.0.0.0", "::", "[::]"].includes(host);
+
   server.listen(port, host, () => {
     console.log(`Server running on http://${host}:${port}/`);
+    if (hostAgente && !curinga && hostAgente !== host) {
+      if (port !== preferredPort)
+        console.warn(`[Agente] painel na porta ${port}, não na ${preferredPort}: o ufw e o BESS_URL do Helios apontam para a ${preferredPort}`);
+      escutarAgente(hostAgente, port, depsAgente);
+    } else if (hostAgente) {
+      console.log(`[Agente] AGENTE_LISTEN_HOST=${hostAgente} já coberto por LISTEN_HOST=${host}; sem segundo servidor`);
+    }
     // Leitura da FusionSolar + control-engine (v2). O laço v1 (startAutoFetch), que só
     // comandava a automação antiga por MQTT, saiu em 24/12/2026 junto com ela; por isso
     // USE_MVP_V2_CONTROL não escolhe mais nada.
